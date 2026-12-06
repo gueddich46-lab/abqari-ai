@@ -65,9 +65,14 @@ def build():
     finally:db.close()
     report['sources']['quran_index']={'file':'quran-index.sqlite','sha256':sha((OUT/'quran-index.sqlite').read_bytes()),'records':6236}
     try:
-        metadata=json.loads(fetch('https://quranenc.com/api/v1/translations/list/ar/?localization=ar'))
-        matches=[r for r in metadata['translations'] if r['key']=='arabic_moyassar']
-        if len(matches)!=1 or not matches[0].get('version'):raise ValueError('Missing edition metadata')
+        metadata=None;matches=[]
+        for endpoint in ('https://quranenc.com/api/v1/translations/list/ar?localization=ar','https://quranenc.com/api/v1/translations/list?localization=ar'):
+            try:
+                metadata=json.loads(fetch(endpoint))
+                matches=[r for r in metadata['translations'] if r['key']=='arabic_moyassar']
+                if len(matches)==1 and matches[0].get('version'):break
+            except Exception:continue
+        if len(matches)!=1 or not matches[0].get('version'):raise ValueError('Publisher edition metadata unavailable; no approval')
         m=matches[0];url=m.get('database_uncompressed_url') or m.get('database_url')
         result=import_db(url,'tafsir-moyassar-original.sqlite')
         result['publisher_metadata']=m;result['review_required']=True
@@ -75,16 +80,8 @@ def build():
         save('tafsir-edition.json',json.dumps(m,ensure_ascii=False,indent=2).encode())
     except Exception as e:report['errors']['tafsir']=str(e)
     try:
-        # Use only an actual link advertised by the publisher, never guess a download path.
-        parser=Links();parser.feed(fetch('https://hadeethenc.com/ar/home').decode('utf-8'))
-        candidates=set()
-        for link in parser.urls:
-            u=urllib.parse.urljoin('https://hadeethenc.com/ar/home',link)
-            p=urllib.parse.urlparse(u)
-            low=urllib.parse.unquote(p.path).lower()
-            if p.hostname in HOSTS and ('sqlite' in low or low.endswith('.db')) and any(x in low for x in ('/ar.','/ar/','_ar.','-ar.','/ar_')):candidates.add(u)
-        if len(candidates)!=1:raise ValueError('Arabic SQLite download link not uniquely exposed; manual source link/edition review required')
-        result=import_db(candidates.pop(),'hadith-ar-original.sqlite')
+        # Exact link exposed by publisher's Arabic download row on its multilingual page.
+        result=import_db('https://hadeethenc.com/mos/browse/download/ar/sqlite','hadith-ar-original.sqlite')
         result['review_required']=True;result['edition_review_required']=True
         report['sources']['hadith']=result
     except Exception as e:report['errors']['hadith']=str(e)
