@@ -34,9 +34,17 @@ function classify(value){
 }
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
 function hold(value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble('لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
-form.addEventListener('submit',e=>{const value=input.value.trim();if(!value||busy)return;
+form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy)return;
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
-}const r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;hadith.display(r.query,value);return}hold(value)},true);
+}let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
+if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
+ cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
+ const waiting=bubble('عبقري يبحث عن المقصود في ذاكرته…','assistant');
+ try{const proposed=await requestMemoryPlan(value,quran.facts,lastSurah,API_ENDPOINT);if(proposed)r=proposed}
+ catch(err){console.warn('Memory planner unavailable');}
+ finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
+}
+if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;hadith.display(r.query,value);return}hold(value)},true);
 })();
