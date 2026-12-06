@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 concurrency:
@@ -36,21 +36,11 @@ jobs:
           node _preview-build/backend/quran-facts.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
-      - name: Persist only the authorized preview file
-        run: |
-          cp _preview-build/review-output/abqari-3-8-test.html abqari-3-8-test.html
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-3-8-test.html
-          if ! git diff --cached --quiet; then
-            git commit -m "Persist standalone Abqari 3.8 preview"
-            git push origin HEAD:main
-          fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-3-8-test.html "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
+          cmp _preview-build/review-output/abqari-3-8-test.html "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
           test -s "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
