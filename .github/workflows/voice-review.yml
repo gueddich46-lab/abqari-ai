@@ -1,0 +1,17 @@
+name: Private male voice adapter review (no deployment)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/voice-route.mjs'
+      - 'backend/voice-route.test.mjs'
+      - '.github/workflows/voice-review.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: node backend/voice-route.test.mjs
