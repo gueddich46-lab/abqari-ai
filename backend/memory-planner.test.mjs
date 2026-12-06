@@ -23,4 +23,7 @@ for(const raw of ['{"op":"totalAyahs","number":9999}','{"op":"count","surah":"م
 const fake=async(url,opts)=>{const body=JSON.parse(opts.body);assert.equal(body.history.length,0);assert.ok(body.message.includes('السؤال'));return {ok:true,json:async()=>({reply:'{"op":"totalAyahs"}'})}};
 assert.equal((await request('ما العدد الإجمالي',facts,null,'https://test.invalid',fake)).fact.number,6236);
 await assert.rejects(()=>request('test',facts,null,'https://test.invalid',async()=>({ok:false})));
+for(const q of ['كم عدد ابات القرآن الكريم','كم عدد ايات القران الكريم','كم يوجد من ايه في القران الكريم']){assert.equal(facts.resolve(q).number,6236,q);n++}
+for(const q of ['ايات القرآن الكريم','آيات المصحف الشريف']){assert.equal(facts.resolve(q).number,6236,q);assert.equal(facts.resolve(q).ambiguous,true);n++}
+assert.equal(facts.resolve('كم عدد ابات المنزل'),null);
 console.log('PASS: '+n+' local question tests; planner contract, invalid plans rejected; simulated API only.');
