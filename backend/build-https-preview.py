@@ -1,4 +1,4 @@
-"""Build separate 3.6 HTTPS preview from pinned source snapshots. Do not change index.html."""
+"""Build separate 3.7 HTTPS preview from pinned source snapshots. Do not change index.html."""
 import pathlib,sqlite3,hashlib,json,zipfile,io,re,tempfile
 from importlib.machinery import SourceFileLoader
 root=pathlib.Path(__file__).resolve().parent.parent
@@ -43,12 +43,33 @@ html=html.replace(needle,needle+"\nconst ONLINE_OK=location.origin==='https://gu
 html=html.replace("if(!API_ENDPOINT){","if(!ONLINE_OK){cancelSpeech();input.value='';bubble(value,'user');bubble(ONLINE_REQUIRED,'assistant');return}if(!API_ENDPOINT){",1)
 html=html.replace("const section=document.getElementById(kind),btn=", "if(!ONLINE_OK){out.textContent=ONLINE_REQUIRED;return}const section=document.getElementById(kind),btn=",1)
 html=html.replace("mic.onclick=()=>{if(busy||!Recognition)return;","mic.onclick=()=>{if(!ONLINE_OK){audioStatus.textContent='افتح عبقري عبر HTTPS واسمح بالميكروفون.';return}if(busy||!Recognition)return;",1)
-html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.6-https">',1)
+
+# Manual audio only: keep dictation separate from reading.
+def replace_once(old,new):
+    global html
+    if html.count(old)!=1:raise ValueError('Unexpected preview template: '+old[:90])
+    html=html.replace(old,new,1)
+replace_once('<label><input id="abq-voice" type="checkbox" checked> قراءة الإجابة بالعربية</label>','<span style="font-size:12px;opacity:.85">الإجابة مكتوبة • الاستماع اختياري</span>')
+replace_once('<button id="abq-replay" type="button" disabled>إعادة الصوت</button>','<button id="abq-replay" type="button" disabled hidden style="display:none">قراءة آخر إجابة</button>')
+replace_once("voiceToggle=document.getElementById('abq-voice'),","")
+replace_once("if(!voiceToggle.checked)return;","")
+replace_once("replay.onclick=()=>{if(!busy){voiceToggle.checked=true;speakReply(lastReply)}};stopVoice.onclick=cancelSpeech;voiceToggle.onchange=()=>{if(!voiceToggle.checked)cancelSpeech()};","stopVoice.onclick=cancelSpeech;")
+replace_once("if(currentView==='chatbox')speakReply(data.reply);else{lastReply=data.reply;replay.disabled=false;}","attachReadButton(waiting,data.reply);")
+replace_once("const u=new SpeechSynthesisUtterance(text.replace(/[*#\x60]/g,''));","const clean=cleanSpeechText(text);if(!clean)return;const u=new SpeechSynthesisUtterance(clean);")
+replace_once("function speakReply(text){",(root/'backend/manual-audio.js').read_text(encoding='utf-8')+"\nfunction speakReply(text){")
+replace_once('<span id="mic-label">تحدث</span>','<span id="mic-label">إملاء صوتي</span>')
+replace_once("document.getElementById('mic-label').textContent='تحدث'","document.getElementById('mic-label').textContent='إملاء صوتي'")
+replace_once('اختر الصوت الذي يناسبك ثم اضغط إعادة الصوت.','اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.')
+html=html.replace('اضغط إعادة الصوت.','اضغط استمع مرة أخرى.').replace('ثم جرّب إعادة الصوت.','ثم جرّب الاستماع.')
+replace_once('</head>','<style>.reply-listen{display:flex;align-items:center;gap:6px;margin:12px 0 0 auto;padding:7px 12px;border:1px solid #9486dd66;border-radius:10px;background:transparent;color:#d9d3ff;font-size:13px;cursor:pointer}.reply-listen:active{opacity:.65}.reply-listen svg{flex:none}</style></head>')
+assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
+
+html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.7-https">',1)
 payload=json.dumps({'records':records,'source':URL,'sha256':PIN,'excluded':excluded,'approved':False},ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
 script=(root/'backend/https-preview-router.js').read_text(encoding='utf-8')
 assert html.count('</body>')==1
 html=html.replace('</body>','<script type="application/json" id="hadith-review-data">'+payload+'</script><script>'+script+'</script></body>')
-out=root/'review-output/abqari-3-6-test.html';out.write_text(html,encoding='utf-8')
+out=root/'review-output/abqari-3-7-test.html';out.write_text(html,encoding='utf-8')
 assert len(json.loads(re.search(r'<script type="application/json" id="quran-review-data">(.*?)</script>',html,re.S).group(1))['verses'])==6236
 assert 'window.ABQARI_LOCAL_QURAN' in html and 'window.ABQARI_LOCAL_HADITH' in html
 print('HTTPS preview built: 6236 verses, 3581 hadith records. Internal review, not final approval.')
