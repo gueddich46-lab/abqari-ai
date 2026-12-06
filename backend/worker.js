@@ -3,6 +3,13 @@
 const ORIGIN='https://gueddich46-lab.github.io';
 const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
 function reply(body,status=200){return new Response(JSON.stringify(body),{status,headers})}
+
+const RELIGIOUS_HOLD='حرصًا على سلامة القرآن الكريم والسنة النبوية، تم إيقاف الإجابات الدينية مؤقتًا إلى حين اعتماد مصادر موثقة ومراجعة النصوص. يرجى الرجوع إلى المصحف المعتمد وأهل الاختصاص.';
+function religiousContent(value){
+ const t=String(value||'').normalize('NFKC').replace(/[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640\u200b-\u200f]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي');
+ return /قران|مصحف|سور[هة]|ا[يى][هة]|ايات|حديث|احاديث|السنه|السنة|النبي|النبوي|رسول الله|قال الله|قال تعالي|سبحانه|صلي الله|ﷺ|﴿|﴾|الرحمن الرحيم|الله|الاسلام|اسلامي|مسلم|شرعي|الشريع|فتوي|فتاو|افتاء|حلال|حرام|فقه|عقيد|تفسير|تجويد|تلاو|قراء[هة]|رواي[هة]|حفص|ورش|قالون|نافع|عاصم|صلا[هة]|صيام|زكا[هة]|حج|عمر[هة]|عباد[هة]|وضوء|رمضان|اذان|دعاء|اذكار|استغفار|الصحاب|البخاري|الترمذي|ابن ماجه|ابو داود|النسائي|المالكي|الشافعي|الحنفي|الحنبلي|الجن[هة]|القيامة|الايمان|التوحيد|الانبياء|المسيح|اليهود|التورا[هة]|الانجيل|qur.?an|koran|hadith|hadeeth|islam|muslim|prophet|fatwa|sharia|halal|haram|tafsir|tajwid|religio|coran|proph[eè]te|dieu|bible|scripture/i.test(t);
+}
+
 export default {async fetch(request,env){
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
   if(request.method!=='POST')return reply({error:'Method not allowed'},405);
@@ -13,7 +20,8 @@ export default {async fetch(request,env){
   const message=typeof data.message==='string'?data.message.trim():'';
   if(!message||message.length>2000)return reply({error:'Message must be 1–2000 characters'},400);
   const recent=Array.isArray(data.history)?data.history.slice(-10):[];
-  const messages=[{role:'system',content:'You are Abqari AI (عبقري AI), a helpful Arabic-first assistant created by بشير قديش. Respond accurately and clearly.'}];
+  if(religiousContent(message)||recent.some(x=>religiousContent(x?.content)))return reply({reply:RELIGIOUS_HOLD});
+  const messages=[{role:'system',content:"You are Abqari AI, a helpful Arabic-first assistant. Do not provide religious quotations, religious claims, rulings, verses, recitations or hadith in any language while the verified-source religious module is disabled. This applies to translation, study and writing, and to indirect requests. If religious content is requested or would be included, respond only with the temporary religious-content hold notice. The hold notice is: حرصًا على سلامة القرآن الكريم والسنة النبوية، تم إيقاف الإجابات الدينية مؤقتًا إلى حين اعتماد مصادر موثقة ومراجعة النصوص."}];
   for(const x of recent){if(x&&['user','assistant'].includes(x.role)&&typeof x.content==='string'&&x.content.trim())messages.push({role:x.role,content:x.content.slice(0,2000)})}
   messages.push({role:'user',content:message});
   try{
@@ -46,6 +54,6 @@ export default {async fetch(request,env){
     }
     const result=await upstream.json();
     const answer=result.choices?.[0]?.message?.content;
-    return typeof answer==='string'&&answer.trim()?reply({reply:answer.trim()}):reply({error:'لم تصل إجابة من Groq.'},502);
+    return typeof answer==='string'&&answer.trim()?reply({reply:religiousContent(answer)?RELIGIOUS_HOLD:answer.trim()}):reply({error:'لم تصل إجابة من Groq.'},502);
   }catch(e){console.error('Groq request failed',String(e).slice(0,100));return reply({error:'تعذّر الاتصال بخدمة Groq. حاول مجددًا.'},502)}
 }};
