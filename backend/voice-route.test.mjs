@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {handleVoice} from './voice-route.mjs';
+const request=(data,token='test',origin='https://gueddich46-lab.github.io')=>new Request('https://example.invalid/speech',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data)});
+const env={VOICE_ENABLED:'true',GROQ_API_KEY:'fake-key',VOICE_TEST_TOKEN:'test',VOICE_LIMITER:{limit:async()=>({success:true})}};
+const guard=t=>t.includes('القرآن');
+let calls=0;
+const fake=async(url,opts)=>{calls++;const body=JSON.parse(opts.body);assert.equal(body.model,'canopylabs/orpheus-arabic-saudi');assert.equal(body.voice,'fahad');assert.equal(body.response_format,'wav');const bytes=new Uint8Array(44);bytes.set(new TextEncoder().encode('RIFF'),0);bytes.set(new TextEncoder().encode('WAVE'),8);return new Response(bytes)};
+assert.equal((await handleVoice(request({text:'مرحبا'}),{},guard,fake)).status,503);
+assert.equal((await handleVoice(request({text:'مرحبا'},'wrong'),env,guard,fake)).status,401);
+assert.equal((await handleVoice(request({text:'مرحبا'},'test','https://other.invalid'),env,guard,fake)).status,403);
+assert.equal((await handleVoice(request({text:'القرآن'}),env,guard,fake)).status,422);
+assert.equal((await handleVoice(request({text:'أ'.repeat(201)}),env,guard,fake)).status,400);
+assert.equal((await handleVoice(request({text:'مرحبا',voice:'unknown'}),env,guard,fake)).status,400);
+assert.equal((await handleVoice(request({text:'مرحبا'}),{...env,VOICE_LIMITER:{limit:async()=>({success:false})}},guard,fake)).status,429);
+assert.equal(calls,0);
+const res=await handleVoice(request({text:'مرحبا بك'}),env,guard,fake);
+assert.equal(res.status,200);assert.equal(res.headers.get('Content-Type'),'audio/wav');assert.equal(calls,1);
+console.log('PASS: private opt-in voice route, denied unsafe requests, validated WAV; simulated upstream only.');
