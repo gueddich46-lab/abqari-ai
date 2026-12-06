@@ -1,0 +1,29 @@
+name: Review religious sources (no deployment)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/religious-reader.mjs'
+      - 'backend/religious-reader.test.mjs'
+      - 'backend/review-religious-sources.py'
+      - '.github/workflows/religious-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test isolated reader
+        run: node backend/religious-reader.test.mjs
+      - name: Inspect publisher package and sample API records
+        run: python3 backend/review-religious-sources.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: religious-source-review
+          path: religious-source-review.json
