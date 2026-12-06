@@ -26,22 +26,22 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 8d021ff4b51d0a0c5b83a54c5626836596a1bc3b
+          ref: b7246655377268a48b6970d4800a329ae6527b88
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
         run: |
           node --check _preview-build/backend/https-preview-router.js
           node _preview-build/backend/manual-audio.test.mjs
-          node _preview-build/backend/quran-facts.test.mjs
+          node _preview-build/backend/memory-planner.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cmp _preview-build/review-output/abqari-3-8-test.html "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
+          cp _preview-build/review-output/abqari-3-9-test.html "$RUNNER_TEMP/abqari-site/abqari-3-9-test.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-3-9-test.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -55,11 +55,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-8-test.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-9-test.html'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(page,timeout=15) as r:
-                      assert r.status==200 and b'3.8-https' in r.read(200000)
+                      assert r.status==200 and b'3.9-https' in r.read(200000)
                   print('HTTPS preview served successfully')
                   break
               except Exception:
