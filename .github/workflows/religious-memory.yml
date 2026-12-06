@@ -4,6 +4,7 @@ on:
     branches: [abqari-v2-avatar]
     paths:
       - 'backend/build-religious-memory.py'
+      - 'backend/build-general-memory.py'
       - '.github/workflows/religious-memory.yml'
 permissions:
   contents: read
@@ -18,3 +19,14 @@ jobs:
         with:
           name: abqari-religious-memory-review
           path: religious-memory-review/
+
+  general:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/build-general-memory.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abqari-general-memory-review
+          path: general-memory-review/
