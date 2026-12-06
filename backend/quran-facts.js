@@ -14,7 +14,13 @@ function createQuranFacts(names,verses,normalize){
  function fact(kind,s){if(kind==='totalAyahs')return {kind,number:verses.length};if(kind==='totalSurahs')return {kind,number:names.length};s=surah(s);if(!s||!['count','order'].includes(kind))return null;return {kind,s,number:kind==='order'?s:counts.get(s),name:names[s-1]}}
  function resolve(value,last=null){
   const q=norm(value);if(!q||q.length>300)return null;
-  const t=q.split(' ');
+  let t=q.split(' ');
+  // Correct only known keyboard slips in an explicitly Quran-scoped lookup.
+  if(t.some(x=>['القران','المصحف','سوره','السوره'].includes(x)))t=t.map(x=>({ابات:'ايات',ابه:'ايه',الابات:'الايات',الابه:'الايه'})[x]||x);
+  const shortScope=t.filter(x=>!ayahWords.has(x)).join(' ');
+  if(t.some(x=>ayahWords.has(x))&&quranNames.has(shortScope)){
+   return {...fact('totalAyahs'),ambiguous:true};
+  }
   const hasCount=t.some(x=>/^(كم|عدد|العدد|اجمالي|مجموع|قداش|شحال|وكم|ماعدد|عددها|عددهم)$/.test(x));
   const hasAyah=t.some(x=>ayahWords.has(x)),hasChapter=t.some(x=>chapterWords.has(x)),hasOrder=t.some(x=>orderWords.has(x)),hasContext=t.some(x=>contextWords.has(x));
   if(!hasCount&&!hasOrder)return null;
