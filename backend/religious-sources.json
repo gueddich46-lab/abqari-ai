@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "status": "disabled_pending_review",
+  "policy": {
+    "generatedScripture": false,
+    "generatedHadith": false,
+    "unverifiedRulings": false,
+    "requireExactSourceText": true,
+    "requireEditionAndLocator": true,
+    "requireHumanReview": true,
+    "failClosed": true,
+    "recitationByGenericTTS": false
+  },
+  "sources": [
+    {
+      "id": "kfgqpc-hafs",
+      "category": "quran",
+      "riwaya": "hafs",
+      "label": "حفص عن عاصم — مجمع الملك فهد",
+      "url": "https://qurancomplex.gov.sa/fonts/hafs",
+      "priority": "primary",
+      "enabled": false,
+      "approvedSha256": null,
+      "numbering": "kufi"
+    },
+    {
+      "id": "kfgqpc-qalun",
+      "category": "quran",
+      "riwaya": "qalun",
+      "label": "قالون عن نافع — مجمع الملك فهد",
+      "url": "https://qurancomplex.gov.sa/fonts/qalun",
+      "priority": "primary",
+      "enabled": false,
+      "approvedSha256": null,
+      "numbering": null
+    },
+    {
+      "id": "kfgqpc-readings",
+      "category": "quran",
+      "label": "إصدارات الروايات الأخرى — مجمع الملك فهد",
+      "url": "https://qurancomplex.gov.sa/fonts?tab=readings",
+      "priority": "primary",
+      "enabled": false,
+      "approvedSha256": null,
+      "numbering": null
+    },
+    {
+      "id": "tanzil",
+      "category": "quran",
+      "riwaya": "hafs",
+      "label": "مشروع تنزيل — نص عثماني",
+      "url": "https://tanzil.net/pub/download/index.php",
+      "termsUrl": "https://tanzil.net/docs/Text_License",
+      "priority": "crosscheck",
+      "enabled": false,
+      "approvedSha256": null,
+      "numbering": "kufi"
+    },
+    {
+      "id": "quranenc",
+      "category": "tafsir",
+      "label": "موسوعة القرآن الكريم — التفسير الميسر",
+      "url": "https://quranenc.com/ar/browse/arabic_moyassar/",
+      "apiDocs": "https://quranenc.com/ar/home/api",
+      "enabled": false
+    },
+    {
+      "id": "hadeethenc",
+      "category": "hadith",
+      "label": "موسوعة الأحاديث النبوية",
+      "url": "https://hadeethenc.com/ar/home",
+      "enabled": false
+    },
+    {
+      "id": "dorar",
+      "category": "hadith",
+      "label": "الدرر السنية — الموسوعة الحديثية",
+      "url": "https://dorar.net/api-services/hadith",
+      "enabled": false,
+      "requiresAccessReview": true
+    },
+    {
+      "id": "dorar-tafsir",
+      "category": "tafsir",
+      "label": "الدرر السنية — موسوعة التفسير",
+      "url": "https://dorar.net/index.php/api-services",
+      "enabled": false,
+      "requiresAccessReview": true
+    }
+  ]
+}
