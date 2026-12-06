@@ -26,31 +26,32 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 161a69f8dd4ba6301115f7568d81f18ed249d4a6
+          ref: 8d021ff4b51d0a0c5b83a54c5626836596a1bc3b
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
         run: |
           node --check _preview-build/backend/https-preview-router.js
           node _preview-build/backend/manual-audio.test.mjs
+          node _preview-build/backend/quran-facts.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
       - name: Persist only the authorized preview file
         run: |
-          cp _preview-build/review-output/abqari-3-7-test.html abqari-3-7-test.html
+          cp _preview-build/review-output/abqari-3-8-test.html abqari-3-8-test.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-3-7-test.html
+          git add -- abqari-3-8-test.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist standalone Abqari 3.7 preview"
+            git commit -m "Persist standalone Abqari 3.8 preview"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-3-7-test.html "$RUNNER_TEMP/abqari-site/abqari-3-7-test.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-3-7-test.html"
+          cp _preview-build/review-output/abqari-3-8-test.html "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-3-8-test.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -64,11 +65,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-7-test.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-8-test.html'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(page,timeout=15) as r:
-                      assert r.status==200 and b'3.7-https' in r.read(200000)
+                      assert r.status==200 and b'3.8-https' in r.read(200000)
                   print('HTTPS preview served successfully')
                   break
               except Exception:
