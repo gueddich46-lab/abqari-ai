@@ -1,4 +1,4 @@
-"""Build separate 3.7 HTTPS preview from pinned source snapshots. Do not change index.html."""
+"""Build separate 3.8 HTTPS preview from pinned source snapshots. Do not change index.html."""
 import pathlib,sqlite3,hashlib,json,zipfile,io,re,tempfile
 from importlib.machinery import SourceFileLoader
 root=pathlib.Path(__file__).resolve().parent.parent
@@ -35,7 +35,7 @@ html=html[:start]+html[end:]
 html=html.replace("function resolve(q){q=normalize(q);","function resolve(q){q=normalize(q).replace(/[؟?!.,،]+$/g,'').replace(/^(?:من فضلك |لو سمحت )/,'');",1).replace('(?:اعرض|اكتب|اقرا|اريد) )?سوره','(?:اعرض|اكتب|اقرا|اريد|اعطني|هات|ارني) )?سوره',1)
 start=html.index('btn.onclick=()=>display(Number(select.value)')
 end=html.index('})();',start)
-html=html[:start]+'window.ABQARI_LOCAL_QURAN=Object.freeze({resolve,display});\n'+html[end:]
+html=html[:start]+(root/'backend/quran-facts.js').read_text(encoding='utf-8')+'\nconst facts=createQuranFacts(names,data.verses,normalize);\nwindow.ABQARI_LOCAL_QURAN=Object.freeze({resolve,display,facts});\n'+html[end:]
 # Keep the original origin restriction and explicit warnings when the local file is opened.
 needle="const API_ENDPOINT='https://abqari-ai-server.gueddich46.workers.dev';"
 assert html.count(needle)==1
@@ -62,14 +62,21 @@ replace_once("document.getElementById('mic-label').textContent='تحدث'","docu
 replace_once('اختر الصوت الذي يناسبك ثم اضغط إعادة الصوت.','اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.')
 html=html.replace('اضغط إعادة الصوت.','اضغط استمع مرة أخرى.').replace('ثم جرّب إعادة الصوت.','ثم جرّب الاستماع.')
 replace_once('</head>','<style>.reply-listen{display:flex;align-items:center;gap:6px;margin:12px 0 0 auto;padding:7px 12px;border:1px solid #9486dd66;border-radius:10px;background:transparent;color:#d9d3ff;font-size:13px;cursor:pointer}.reply-listen:active{opacity:.65}.reply-listen svg{flex:none}</style></head>')
+
+# Voice preference and preview: only use actual browser-provided voices.
+replace_once("function likelyMale(v){","function likelyMale(v){if(/(?:hamed|hedi|hamdan|salim|shakir|majed|maged|achird)(?:neural|hd)/i.test(v.name+' '+v.voiceURI))return true;")
+replace_once("const v=voices.find(v=>v.voiceURI===preferredVoice)||voices.find(v=>likelyMale(v)&&v.localService)||voices.find(likelyMale)||voices.find(v=>v.localService)||voices[0];","const v=voices.find(v=>v.voiceURI===preferredVoice)||voices.find(v=>/hamed(?:neural)?\\b/i.test(v.name)&&likelyMale(v))||voices.find(v=>/hedi(?:neural)?\\b/i.test(v.name)&&likelyMale(v))||voices.find(v=>likelyMale(v)&&v.localService)||voices.find(likelyMale);if(!v){audioStatus.textContent='لم يحدد المتصفح صوتًا رجاليًا عربيًا. اختر صوتًا من القائمة وجربه.';return}")
+replace_once('<p>اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>' if '<p>اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>' in html else '<p>الأصوات حسب محرك الهاتف. اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>','<p>الصوت التلقائي يفضل الأصوات الرجالية المتاحة. اختر صوتًا وجربه قبل اعتماده.</p><button type="button" id="abq-voice-demo" class="reply-listen">تجربة الصوت المختار</button>')
+replace_once("stopVoice.onclick=cancelSpeech;","stopVoice.onclick=cancelSpeech;document.getElementById('abq-voice-demo').onclick=()=>{if(!busy&&!listening)speakReply('مرحبًا بك، أنا عبقري. يسعدني أن أساعدك في التعلم والمعرفة. أتمنى لك يومًا جميلًا.')};")
+
 assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
 
-html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.7-https">',1)
+html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.8-https">',1)
 payload=json.dumps({'records':records,'source':URL,'sha256':PIN,'excluded':excluded,'approved':False},ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
 script=(root/'backend/https-preview-router.js').read_text(encoding='utf-8')
 assert html.count('</body>')==1
 html=html.replace('</body>','<script type="application/json" id="hadith-review-data">'+payload+'</script><script>'+script+'</script></body>')
-out=root/'review-output/abqari-3-7-test.html';out.write_text(html,encoding='utf-8')
+out=root/'review-output/abqari-3-8-test.html';out.write_text(html,encoding='utf-8')
 assert len(json.loads(re.search(r'<script type="application/json" id="quran-review-data">(.*?)</script>',html,re.S).group(1))['verses'])==6236
 assert 'window.ABQARI_LOCAL_QURAN' in html and 'window.ABQARI_LOCAL_HADITH' in html
 print('HTTPS preview built: 6236 verses, 3581 hadith records. Internal review, not final approval.')
