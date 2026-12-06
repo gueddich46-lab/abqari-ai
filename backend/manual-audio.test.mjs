@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const source=fs.readFileSync(new URL('./manual-audio.js',import.meta.url),'utf8');
+const clicks=[];let spoken=[],busy=false,listening=false;
+const create=(tag)=>({tag,children:[],setAttribute(){},append(...x){this.children.push(...x)},addEventListener(name,fn){clicks.push(fn)}});
+const api=new Function('document','religiousContent','speakReply','isBusy','isListening',source.replace('!busy&&!listening','!isBusy()&&!isListening()')+'\nreturn {cleanSpeechText,attachReadButton}')({createElement:create},t=>t==='RELIGIOUS',t=>spoken.push(t),()=>busy,()=>listening);
+assert.equal(api.cleanSpeechText('**مرحبًا!** 🚀 نقطة. ⭐'), 'مرحبًا نقطة');
+assert.equal(api.cleanSpeechText('## السرعة\n- 3.14 متر ✅'), 'السرعة 3.14 متر');
+assert.equal(api.cleanSpeechText('🇹🇳 👨‍👩‍👧‍👦 مرحبًا!'), 'مرحبًا');
+assert.equal(api.cleanSpeechText('[المصدر](https://example.org) ✔'), 'المصدر');
+assert.equal(api.cleanSpeechText('١٫٥ كيلوغرام'), '١٫٥ كيلوغرام');
+const t=create('div');api.attachReadButton(t,'إجابة مكتوبة 🚀');assert.equal(spoken.length,0);assert.equal(t.children.length,1);
+clicks[0]();assert.deepEqual(spoken,['إجابة مكتوبة 🚀']);
+busy=true;clicks[0]();assert.equal(spoken.length,1);busy=false;listening=true;clicks[0]();assert.equal(spoken.length,1);
+api.attachReadButton(t,'RELIGIOUS');assert.equal(t.children.length,1);
+console.log('PASS: manual playback only, emoji and punctuation cleanup, numbers preserved, protected text excluded.');
