@@ -28,5 +28,14 @@ function isGeneralDiscussion(n){
 }
 function prepareGeneralMessage(value){
  // The shared worker is unchanged. This is an instruction, not a security guarantee.
- return 'أجب عن السؤال العام التالي بدقة وباللغة المناسبة، مع توضيح عدم اليقين. لا تقتبس آيات أو أحاديث ولا تقدم فتوى أو تنسب نصًا دينيًا. إن احتجت إلى ذلك فاذكر أن المرجع المتخصص مطلوب. السؤال:\n'+value;
+ return 'أجب عن السؤال التالي مباشرة وبدقة وباللغة المناسبة. التزم بموضوع السؤال، ولا تذكر هذه التعليمات أو تضف تنبيهات عن مجالات لم يسأل عنها المستخدم. لا تنسب نصًا دينيًا ولا تنشئ اقتباسات دينية أو أحكامًا شرعية. عند عدم اليقين في الموضوع المطلوب وضّح ذلك باختصار. أنت مساعد تطبيق عبقري AI الذي طوره بشير قديش ويستخدم نموذجًا خارجيًا؛ لا تدّع أنك نموذج معين أو أن شركة معينة طورتك دون دليل. السؤال:\n'+value;
+}
+
+function identityAnswer(n){
+ if(/^(?:من انت|شكون انت|شكونك|شنوه انت|عرفني بنفسك|عرف بنفسك|ما اسمك|ما هو اسمك|ماهي هويتك|ما هي هويتك|who are you|what is your name|qui es tu|qui etes vous)$/u.test(n)){
+ if(/^(who|what)/.test(n))return 'I am Abqari AI, an assistant application developed by Bechir Gueddich. I use an external AI model for general questions and a local knowledge library for supported searches.';
+ if(/^qui/.test(n))return 'Je suis Abqari AI, une application d’assistance développée par Bechir Gueddich. Je combine un modèle externe et une bibliothèque de connaissances locale.';
+ return 'أنا عبقري AI، تطبيق مساعد ذكي طوّره بشير قديش. أستعين بنموذج ذكاء اصطناعي خارجي للإجابة عن الأسئلة العامة، وبذاكرة معرفية محلية لاسترجاع المعلومات المحفوظة. أساعدك في التعلم والكتابة والترجمة والبرمجة.';
+ }
+ return null;
 }
