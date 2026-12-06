@@ -26,19 +26,20 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 6aed57a1efd7ae6349355c904453f8cdd3980750
+          ref: 161a69f8dd4ba6301115f7568d81f18ed249d4a6
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
         run: |
           node --check _preview-build/backend/https-preview-router.js
+          node _preview-build/backend/manual-audio.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-3-6-test.html "$RUNNER_TEMP/abqari-site/abqari-3-6-test.html"
+          cp _preview-build/review-output/abqari-3-7-test.html "$RUNNER_TEMP/abqari-site/abqari-3-7-test.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -53,11 +54,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-6-test.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-7-test.html'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(page,timeout=15) as r:
-                      assert r.status==200 and b'3.6-https' in r.read(200000)
+                      assert r.status==200 and b'3.7-https' in r.read(200000)
                   print('HTTPS preview served successfully')
                   break
               except Exception:
