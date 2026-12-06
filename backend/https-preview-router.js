@@ -1,0 +1,40 @@
+(()=>{'use strict';
+const raw=document.getElementById('hadith-review-data');
+const data=JSON.parse(raw.textContent),records=data.records;
+if(!Array.isArray(records)||records.length!==3581||new Set(records.map(r=>r.id)).size!==records.length)throw Error('Invalid hadith review dataset');
+const norm=s=>String(s??'').normalize('NFKC').replace(/[\p{M}\u0640]/gu,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const indexed=records.map(r=>({r,t:norm(r.title),b:norm(r.hadeeth),c:norm(r.categories.join(' '))}));
+function search(q){const k=norm(q);if(/^\d+$/.test(k))return records.filter(r=>String(r.id)===k);if(k.length<2)return [];const terms=k.split(' ').filter(Boolean);if(terms.length>12)return [];return indexed.map(x=>({r:x.r,score:terms.reduce((n,t)=>n+(x.t.includes(t)?5:x.b.includes(t)?3:x.c.includes(t)?1:0),0),matches:terms.every(t=>x.t.includes(t)||x.b.includes(t)||x.c.includes(t))})).filter(x=>x.matches).sort((a,b)=>b.score-a.score||a.r.id-b.r.id).slice(0,8).map(x=>x.r)}
+function el(tag,value){const d=document.createElement(tag);d.textContent=value;d.style.whiteSpace='pre-wrap';return d}
+function field(parent,title,value){if(!value)return;parent.append(el('strong',title),el('p',value))}
+function display(q,userText){if(busy)return;cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(userText||q,'user');const box=bubble('','assistant');const results=search(q);box.append(el('strong','أحاديث وشروح من الذاكرة المحلية — للمراجعة فقط'));if(!results.length){box.append(el('p','لا توجد نتيجة مطابقة. جرّب كلمة أخرى أو رقم الحديث. لا تُنشأ أحاديث بديلة بالذكاء الاصطناعي.'));return}for(const r of results){const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;margin:12px 0;padding-top:10px';field(section,'متن الحديث',r.hadeeth);field(section,'درجة الحديث بحسب المصدر',r.grade);field(section,'التخريج',r.attribution);field(section,'المراجع',r.reference);field(section,'شرح الموسوعة',r.explanation);field(section,'المعرّف والإصدار',String(r.id)+' — '+String(r.version));const a=el('a','المصدر: موسوعة الأحاديث النبوية');a.href='https://hadeethenc.com/ar/browse/hadith/'+r.id;a.target='_blank';a.rel='noopener noreferrer';section.append(a);box.append(section)}box.append(el('p','نتائج مطابقة كلمات، وليست فتوى أو حكمًا على ملاءمة الحديث للسؤال. لم تستكمل المراجعة العلمية.'));box.scrollIntoView({block:'start'});}
+window.ABQARI_LOCAL_HADITH=Object.freeze({search,display,normalize:norm});
+})();
+(()=>{'use strict';
+const quran=window.ABQARI_LOCAL_QURAN,hadith=window.ABQARI_LOCAL_HADITH;
+const note=document.querySelector('.religious-notice');
+note.textContent='نسخة اختبار عبر HTTPS • القرآن والأحاديث من الذاكرة المحلية. المحتوى الديني للمراجعة ولم يعتمد للنشر النهائي.';
+note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4px 2px;margin:4px 0';
+const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
+const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
+let lastLocal=false;
+function classify(value){
+ if(!quran||!hadith)return {type:'hold'};
+ const exact=quran.resolve(value);if(exact)return {type:'quran',...exact};
+ const n=hadith.normalize(value);
+ let m=n.match(/^(?:(?:ابحث عن|اريد|اعرض|اكتب|اعطني|هات|اذكر لي|ارني|هل يوجد|هل هناك|ما هي|ماهي) )?(?:حديث|احاديث|الحديث|الاحاديث)(?: (?:عن|رقم|حول|في))? (.+)$/u);
+ if(m)return {type:'hadith',query:m[1]};
+ m=n.match(/^(?:ماذا قال|ما قال|ماذا يقول) (?:الرسول|النبي|رسول الله)(?: صلي الله عليه وسلم)? (?:عن|في) (.+)$/u);
+ if(m)return {type:'hadith',query:m[1]};
+ m=topicPattern.exec(n);if(m)return {type:'hadith',query:m[1]};
+ if(religiousContent(value)||/^(?:ما حكم|هل يجوز|هل يصح|هل هو صحيح|ما الدليل|هل هذا صحيح)/u.test(n))return {type:'hold'};
+ if(lastLocal&&/^(?:اشرح|اشرحها|اشرحه|فسر|فسرها|فسره|وضح|وضحها|وضحه|اكمل|المزيد|اعطني المزيد|مثال اخر|وماذا ايضا|ما معناه|وماذا عن ذلك|من رواه|هل هو صحيح|هل هذا صحيح|لماذا|كيف|ما المقصود)(?: .*)?$/u.test(n))return {type:'hold'};
+ return {type:'general'};
+}
+function hold(value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble('لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
+form.addEventListener('submit',e=>{const value=input.value.trim();if(!value||busy)return;
+const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
+if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
+ e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
+}const r=classify(value);if(r.type==='general'){lastLocal=false;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;if(r.type==='quran'){quran.display(r.s,r.a,value);return}if(r.type==='hadith'){hadith.display(r.query,value);return}hold(value)},true);
+})();
