@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -35,11 +35,22 @@ jobs:
           node _preview-build/backend/manual-audio.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
+      - name: Persist only the authorized preview file
+        run: |
+          cp _preview-build/review-output/abqari-3-7-test.html abqari-3-7-test.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- abqari-3-7-test.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Persist standalone Abqari 3.7 preview"
+            git push origin HEAD:main
+          fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
           cp _preview-build/review-output/abqari-3-7-test.html "$RUNNER_TEMP/abqari-site/abqari-3-7-test.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-3-7-test.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -49,8 +60,7 @@ jobs:
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Verify preview HTTPS and AI connection
-        continue-on-error: true
+      - name: Verify public preview HTTPS
         run: |
           python3 - <<'PY'
           import urllib.request,json,time
@@ -64,6 +74,12 @@ jobs:
               except Exception:
                   if attempt==4:raise
                   time.sleep(3)
+          PY
+      - name: Verify AI separately
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import urllib.request,json
           req=urllib.request.Request('https://abqari-ai-server.gueddich46.workers.dev',data=json.dumps({'message':'ما هي سرعة الضوء؟','history':[]}).encode(),headers={'Content-Type':'application/json','Origin':'https://gueddich46-lab.github.io'},method='POST')
           with urllib.request.urlopen(req,timeout=35) as r:
               assert r.headers.get('Access-Control-Allow-Origin')=='https://gueddich46-lab.github.io'
