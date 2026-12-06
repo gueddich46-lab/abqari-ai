@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -37,6 +37,16 @@ jobs:
           node _preview-build/backend/context-guard.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
+      - name: Persist independent 4.0 review page
+        run: |
+          cp _preview-build/review-output/abqari-4-0-review.html abqari-4-0-review.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- abqari-4-0-review.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Persist standalone Abqari 4.0 review"
+            git push origin HEAD:main
+          fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
@@ -57,15 +67,15 @@ jobs:
           python3 - <<'PY'
           import urllib.request,json,time
           page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-review.html'
-          for attempt in range(5):
+          for attempt in range(8):
               try:
                   with urllib.request.urlopen(page,timeout=15) as r:
                       assert r.status==200 and b'4.0-internal-review' in r.read(200000)
                   print('HTTPS preview served successfully')
                   break
               except Exception:
-                  if attempt==4:raise
-                  time.sleep(3)
+                  if attempt==7:raise
+                  time.sleep(4)
           PY
       - name: Verify live AI separately
         continue-on-error: true
