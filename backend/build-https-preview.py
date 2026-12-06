@@ -69,9 +69,17 @@ replace_once("const v=voices.find(v=>v.voiceURI===preferredVoice)||voices.find(v
 replace_once('<p>اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>' if '<p>اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>' in html else '<p>الأصوات حسب محرك الهاتف. اختر الصوت ثم اضغط استمع أسفل أي إجابة عامة. الميكروفون يكتب سؤالك فقط.</p>','<p>الصوت التلقائي يفضل الأصوات الرجالية المتاحة. اختر صوتًا وجربه قبل اعتماده.</p><button type="button" id="abq-voice-demo" class="reply-listen">تجربة الصوت المختار</button>')
 replace_once("stopVoice.onclick=cancelSpeech;","stopVoice.onclick=cancelSpeech;document.getElementById('abq-voice-demo').onclick=()=>{if(!busy&&!listening)speakReply('مرحبًا بك، أنا عبقري. يسعدني أن أساعدك في التعلم والمعرفة. أتمنى لك يومًا جميلًا.')};")
 
+
+# Replace substring-based protection with token-aware screening; preserve local retrieval.
+start=html.index('function religiousContent(value){')
+end=html.index('const history=[];',start)
+html=html[:start]+(root/'backend/context-guard.js').read_text(encoding='utf-8')+'\n'+html[end:]
+replace_once('religiousContent(value)||history.some(x=>religiousContent(x.content))','religiousContent(value)')
+replace_once('history:history.slice(-10)','history:generalHistory(history)')
+
 assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
 
-html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.9-https">',1)
+html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.9-https-context">',1)
 payload=json.dumps({'records':records,'source':URL,'sha256':PIN,'excluded':excluded,'approved':False},ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
 script=(root/'backend/memory-planner.js').read_text(encoding='utf-8')+'\n'+(root/'backend/https-preview-router.js').read_text(encoding='utf-8')
 assert html.count('</body>')==1
