@@ -17,9 +17,10 @@ note.textContent='نسخة اختبار عبر HTTPS • القرآن والأح
 note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4px 2px;margin:4px 0';
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
-let lastLocal=false;
+let lastLocal=false,lastSurah=null;
 function classify(value){
  if(!quran||!hadith)return {type:'hold'};
+ const fact=quran.facts.resolve(value,lastSurah);if(fact)return {type:'fact',fact};
  const exact=quran.resolve(value);if(exact)return {type:'quran',...exact};
  const n=hadith.normalize(value);
  let m=n.match(/^(?:(?:ابحث عن|اريد|اعرض|اكتب|اعطني|هات|اذكر لي|ارني|هل يوجد|هل هناك|ما هي|ماهي) )?(?:حديث|احاديث|الحديث|الاحاديث)(?: (?:عن|رقم|حول|في))? (.+)$/u);
@@ -31,10 +32,11 @@ function classify(value){
  if(lastLocal&&/^(?:اشرح|اشرحها|اشرحه|فسر|فسرها|فسره|وضح|وضحها|وضحه|اكمل|المزيد|اعطني المزيد|مثال اخر|وماذا ايضا|ما معناه|وماذا عن ذلك|من رواه|هل هو صحيح|هل هذا صحيح|لماذا|كيف|ما المقصود)(?: .*)?$/u.test(n))return {type:'hold'};
  return {type:'general'};
 }
+function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
 function hold(value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble('لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
 form.addEventListener('submit',e=>{const value=input.value.trim();if(!value||busy)return;
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
-}const r=classify(value);if(r.type==='general'){lastLocal=false;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;if(r.type==='quran'){quran.display(r.s,r.a,value);return}if(r.type==='hadith'){hadith.display(r.query,value);return}hold(value)},true);
+}const r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;hadith.display(r.query,value);return}hold(value)},true);
 })();
