@@ -1,0 +1,20 @@
+name: Build offline religious memory (internal review)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/build-religious-memory.py'
+      - '.github/workflows/religious-memory.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/build-religious-memory.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abqari-religious-memory-review
+          path: religious-memory-review/
