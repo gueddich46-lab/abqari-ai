@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: b7246655377268a48b6970d4800a329ae6527b88
+          ref: 5ac0ed430f68f12414ef27d46c6df90bc7edfba9
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -34,14 +34,15 @@ jobs:
           node --check _preview-build/backend/https-preview-router.js
           node _preview-build/backend/manual-audio.test.mjs
           node _preview-build/backend/memory-planner.test.mjs
+          node _preview-build/backend/context-guard.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-3-9-test.html "$RUNNER_TEMP/abqari-site/abqari-3-9-test.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-3-9-test.html"
+          cp _preview-build/review-output/abqari-4-0-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -55,25 +56,17 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-3-9-test.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-review.html'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(page,timeout=15) as r:
-                      assert r.status==200 and b'3.9-https' in r.read(200000)
+                      assert r.status==200 and b'4.0-internal-review' in r.read(200000)
                   print('HTTPS preview served successfully')
                   break
               except Exception:
                   if attempt==4:raise
                   time.sleep(3)
           PY
-      - name: Verify AI separately
+      - name: Verify live AI separately
         continue-on-error: true
-        run: |
-          python3 - <<'PY'
-          import urllib.request,json
-          req=urllib.request.Request('https://abqari-ai-server.gueddich46.workers.dev',data=json.dumps({'message':'ما هي سرعة الضوء؟','history':[]}).encode(),headers={'Content-Type':'application/json','Origin':'https://gueddich46-lab.github.io'},method='POST')
-          with urllib.request.urlopen(req,timeout=35) as r:
-              assert r.headers.get('Access-Control-Allow-Origin')=='https://gueddich46-lab.github.io'
-              assert isinstance(json.load(r).get('reply'),str)
-          print('AI endpoint responded with allowed origin')
-          PY
+        run: python3 _preview-build/backend/review-live-ai.py
