@@ -1,0 +1,16 @@
+name: Abqari 4.0 live model acceptance gate (no deployment)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/review-live-ai.py'
+      - '.github/workflows/abqari-live-review.yml'
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/review-live-ai.py
