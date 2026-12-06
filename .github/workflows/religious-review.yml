@@ -6,6 +6,7 @@ on:
       - 'backend/religious-reader.mjs'
       - 'backend/religious-reader.test.mjs'
       - 'backend/review-religious-sources.py'
+      - 'backend/compare-quran-sources.py'
       - '.github/workflows/religious-review.yml'
   workflow_dispatch:
 permissions:
@@ -23,7 +24,11 @@ jobs:
         run: node backend/religious-reader.test.mjs
       - name: Inspect publisher package and sample API records
         run: python3 backend/review-religious-sources.py
+      - name: Compare all 6236 verses against Tanzil
+        run: python3 backend/compare-quran-sources.py
       - uses: actions/upload-artifact@v4
         with:
           name: religious-source-review
-          path: religious-source-review.json
+          path: |
+            religious-source-review.json
+            quran-comparison-review.json
