@@ -23,13 +23,14 @@ function classify(value){
  const fact=quran.facts.resolve(value,lastSurah);if(fact)return {type:'fact',fact};
  const exact=quran.resolve(value);if(exact)return {type:'quran',...exact};
  const n=hadith.normalize(value);
+ if(isGeneralDiscussion(n))return {type:'general'};
  let m=n.match(/^(?:(?:ابحث عن|اريد|اعرض|اكتب|اعطني|هات|اذكر لي|ارني|هل يوجد|هل هناك|ما هي|ماهي) )?(?:حديث|احاديث|الحديث|الاحاديث)(?: (?:عن|رقم|حول|في))? (.+)$/u);
  if(m)return {type:'hadith',query:m[1]};
  m=n.match(/^(?:ماذا قال|ما قال|ماذا يقول) (?:الرسول|النبي|رسول الله)(?: صلي الله عليه وسلم)? (?:عن|في) (.+)$/u);
  if(m)return {type:'hadith',query:m[1]};
  m=topicPattern.exec(n);if(m)return {type:'hadith',query:m[1]};
- if(religiousContent(value)||/^(?:ما حكم|هل يجوز|هل يصح|هل هو صحيح|ما الدليل|هل هذا صحيح)/u.test(n))return {type:'hold'};
- if(lastLocal&&/^(?:اشرح|اشرحها|اشرحه|فسر|فسرها|فسره|وضح|وضحها|وضحه|اكمل|المزيد|اعطني المزيد|مثال اخر|وماذا ايضا|ما معناه|وماذا عن ذلك|من رواه|هل هو صحيح|هل هذا صحيح|لماذا|كيف|ما المقصود)(?: .*)?$/u.test(n))return {type:'hold'};
+ if(religiousContent(value)||/^(?:ما حكم|هل يجوز)/u.test(n))return {type:'hold'};
+ if(lastLocal&&isMemoryFollowup(n))return {type:'hold'};
  return {type:'general'};
 }
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';if(f.ambiguous)answer+=' هل تريد عدد الآيات، أم عرض آيات من سورة معينة؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
