@@ -1,0 +1,14 @@
+// Source-only retrieval; disabled until reviewed. Never pass returned text through a language model.
+const COUNTS=[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+function checkText(t){if(typeof t!=='string'||!t.trim()||t.length>100000||/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(t))throw Error('Invalid source text');return t}
+function int(n,min,max){if(!Number.isSafeInteger(n)||n<min||n>max)throw Error('Invalid reference');return n}
+async function getJson(url,fetcher){const r=await fetcher(url,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Source unavailable');if(!/application\/(?:[\w.+-]*\+)?json/i.test(r.headers.get('content-type')||''))throw Error('Unexpected format');const body=await r.text();if(body.length>1000000)throw Error('Source response too large');return JSON.parse(body)}
+export function createReligiousReader({quran=null,approved={},fetcher=fetch}={}){
+ function verse(s,a){int(s,1,114);int(a,1,COUNTS[s-1]);if(approved.quran!==true||!quran||quran.riwaya!=='hafs')throw Error('Quran dataset not approved');const v=quran.verse(s,a);if(v.surah!==s||v.ayah!==a)throw Error('Reference mismatch');return Object.freeze({kind:'quran',riwaya:'hafs',source:quran.source,reference:s+':'+a,text:checkText(v.text),ttsAllowed:false})}
+ return Object.freeze({
+  verse,
+  chapter(s){int(s,1,114);return Object.freeze(Array.from({length:COUNTS[s-1]},(_,i)=>verse(s,i+1)))},
+  async tafsir(s,a){if(approved.tafsir!==true)throw Error('Tafsir source not approved');const v=verse(s,a);const d=(await getJson('https://quranenc.com/api/v1/translation/aya/arabic_moyassar/'+s+'/'+a,fetcher)).result;if(!d||String(d.sura)!==String(s)||String(d.aya)!==String(a))throw Error('Source reference mismatch');return Object.freeze({kind:'tafsir',verse:v,source:'التفسير الميسر — موسوعة القرآن الكريم',url:'https://quranenc.com/ar/browse/arabic_moyassar/'+s+'-'+a,reference:s+':'+a,explanation:checkText(d.translation),footnotes:d.footnotes?checkText(d.footnotes):'',ttsAllowed:false})},
+  async hadith(id){int(id,1,100000000);if(approved.hadith!==true)throw Error('Hadith source not approved');const d=await getJson('https://hadeethenc.com/api/v1/hadeeths/one/?language=ar&id='+id,fetcher);if(!d||String(d.id)!==String(id))throw Error('Source reference mismatch');return Object.freeze({kind:'hadith',source:'موسوعة الأحاديث النبوية',url:'https://hadeethenc.com/ar/browse/hadith/'+id,id,text:checkText(d.hadeeth),attribution:checkText(d.attribution),grade:checkText(d.grade),explanation:d.explanation?checkText(d.explanation):'',ttsAllowed:false})}
+ });
+}
