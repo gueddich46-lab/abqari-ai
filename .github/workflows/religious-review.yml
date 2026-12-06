@@ -32,3 +32,4 @@ jobs:
           path: |
             religious-source-review.json
             quran-comparison-review.json
+            quran-unicode-diagnostic.json
