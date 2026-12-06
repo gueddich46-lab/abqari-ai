@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const helper=fs.readFileSync(new URL('./quran-facts.js',import.meta.url),'utf8');
+const ui=fs.readFileSync(new URL('./quran-review-ui.js',import.meta.url),'utf8');
+const names=ui.match(/const names='([^']+)'/)[1].split('|');
+const counts=JSON.parse(ui.match(/const counts=(\[[^\]]+\])/)[1]);
+const normalize=new Function(ui.match(/const normalize=.*?;\n/)[0]+'return normalize')();
+const verses=counts.flatMap((n,i)=>Array.from({length:n},(_,j)=>[i+1,j+1,'TEST']));
+const api=new Function(helper+'\nreturn createQuranFacts')()(names,verses,normalize);
+for(let i=0;i<114;i++){assert.equal(api.resolve('عدد آيات سورة '+names[i]).number,counts[i]);assert.equal(api.resolve('ترتيب سورة '+names[i]).number,i+1)}
+for(const q of ['سوره الفرقان عدد ايات','كم عدد آيات سورة الفرقان؟','كم آية في سورة الفرقان','سورة الفرقان عدد آياتها','كم في سورة الفرقان من آية','عدد آيات سورة ٢٥'])assert.equal(api.resolve(q).number,77,q);
+assert.equal(api.resolve('كم عدد آياتها؟',25).number,77);
+assert.equal(api.resolve('كم عدد آياتها؟').kind,'clarify');
+assert.equal(api.resolve('كم عدد سور القرآن الكريم؟').number,114);
+assert.equal(api.resolve('كم عدد آيات القرآن؟').number,6236);
+assert.equal(api.resolve('عدد آيات سورة مجهولة').kind,'clarify');
+assert.equal(api.resolve('تفسير سورة الفرقان'),null);
+assert.equal(api.resolve('سورة الفرقان'),null);
+assert.equal(api.resolve('ما سرعة الضوء'),null);
+console.log('PASS: all 114 chapter counts and order, Arabic variants, contextual counts, totals and unknown reference rejection.');
