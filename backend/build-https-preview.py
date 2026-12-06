@@ -76,15 +76,16 @@ end=html.index('const history=[];',start)
 html=html[:start]+(root/'backend/context-guard.js').read_text(encoding='utf-8')+'\n'+html[end:]
 replace_once('religiousContent(value)||history.some(x=>religiousContent(x.content))','religiousContent(value)')
 replace_once('history:history.slice(-10)','history:generalHistory(history)')
+replace_once('message:value,history:generalHistory(history)','message:prepareGeneralMessage(value),history:generalHistory(history)')
 
 assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
 
-html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="3.9-https-context">',1)
+html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="4.0-internal-review">',1)
 payload=json.dumps({'records':records,'source':URL,'sha256':PIN,'excluded':excluded,'approved':False},ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
 script=(root/'backend/memory-planner.js').read_text(encoding='utf-8')+'\n'+(root/'backend/https-preview-router.js').read_text(encoding='utf-8')
 assert html.count('</body>')==1
 html=html.replace('</body>','<script type="application/json" id="hadith-review-data">'+payload+'</script><script>'+script+'</script></body>')
-out=root/'review-output/abqari-3-9-test.html';out.write_text(html,encoding='utf-8')
+out=root/'review-output/abqari-4-0-review.html';out.write_text(html,encoding='utf-8')
 assert len(json.loads(re.search(r'<script type="application/json" id="quran-review-data">(.*?)</script>',html,re.S).group(1))['verses'])==6236
 assert 'window.ABQARI_LOCAL_QURAN' in html and 'window.ABQARI_LOCAL_HADITH' in html
 print('HTTPS preview built: 6236 verses, 3581 hadith records. Internal review, not final approval.')
