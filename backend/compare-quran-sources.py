@@ -22,6 +22,34 @@ def unique(z,name):
     files=[n for n in z.infolist() if not n.is_dir() and pathlib.PurePosixPath(n.filename).name.lower()==name.lower()]
     if len(files)!=1:raise ValueError('Missing or ambiguous '+name)
     return z.read(files[0])
+
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
+def describe(s):
+    return ' + '.join('U+%04X %s'%(ord(c),unicodedata.name(c,'UNNAMED')) for c in s) or '(empty)'
+def nfkc_letters(s):
+    return letters(unicodedata.normalize('NFKC',s))
+def diagnostic(rows,refs):
+    # Diagnostic only. No equivalence rules are used to approve or display text.
+    counts=Counter(); refs_by_change=defaultdict(list); by_verse=Counter(); detailed=[]
+    for row in rows:
+        ref=(int(row['sura']),int(row['aya'])); label=f'{ref[0]}:{ref[1]}'
+        a,b=row['uthmani'],refs[ref]
+        if letters(a)==letters(b):continue
+        x,y=letters(a),letters(b)
+        if nfkc_letters(a)==nfkc_letters(b):by_verse['compatibility_normalization_matches']+=1
+        else:by_verse['still_different_after_compatibility_normalization']+=1
+        ops=[]
+        for tag,i,j,k,l in SequenceMatcher(None,x,y,autojunk=False).get_opcodes():
+            if tag=='equal':continue
+            key=(describe(x[i:j]),describe(y[k:l]))
+            counts[key]+=1
+            if label not in refs_by_change[key]:refs_by_change[key].append(label)
+            ops.append({'package':key[0],'tanzil':key[1]})
+        detailed.append({'reference':label,'changes':ops})
+    patterns=[{'package':p[0],'tanzil':p[1],'occurrences':n,'affected_verses':len(refs_by_change[p]),'examples':refs_by_change[p][:6]} for p,n in counts.most_common()]
+    return {'verse_counts':dict(by_verse),'distinct_change_patterns':len(patterns),'patterns':patterns,'all_unresolved_references':detailed,'approved':False}
+
 def compare():
     raw=base.fetch(base.URL)
     first=base.inspect(raw)
@@ -46,6 +74,10 @@ def compare():
         if a==b:exact+=1
         elif letters(a)==letters(b):marks_only+=1
         else:differences.append(f'{ref[0]}:{ref[1]}')
+    details=diagnostic(rows,refs)
+    pathlib.Path('quran-unicode-diagnostic.json').write_text(json.dumps(details,ensure_ascii=False,indent=2),encoding='utf-8')
+    print('DIAGNOSTIC_SUMMARY '+json.dumps({k:v for k,v in details.items() if k not in ('all_unresolved_references','patterns')},ensure_ascii=False))
+    for pattern in details['patterns'][:25]: print('DIAGNOSTIC_PATTERN '+json.dumps(pattern,ensure_ascii=False))
     return dict(source=base.URL,comparison_source=TANZIL,riwaya='hafs',verses=len(refs),exact_codepoint_matches=exact,mark_or_spacing_only_matches=marks_only,other_difference_count=len(differences),other_difference_references=differences,source_csv_sha256=PINNED_CSV,source_font_sha256=PINNED_FONT,tanzil_sha256=sha(t),approved=False,review_required=True,notice='Matching analysis keys do not prove exact Quran text. All differences and the original display require specialist review.')
 if __name__=='__main__':
     report=compare()
