@@ -4,6 +4,9 @@ on:
     branches: [abqari-v2-avatar]
     paths:
       - 'backend/import-tafsir-review.py'
+      - 'backend/browser-live-review.mjs'
+      - 'backend/context-guard.js'
+      - 'backend/https-preview-router.js'
       - 'backend/tafsir-memory.js'
       - 'backend/tafsir-memory.test.mjs'
       - 'backend/build-tafsir-preview.py'
@@ -18,9 +21,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 backend/import-tafsir-review.py
       - run: node backend/tafsir-memory.test.mjs
+      - run: node backend/context-guard.test.mjs
+      - run: node backend/general-answer.test.mjs
       - run: python3 backend/build-quran-review.py
       - run: python3 backend/build-https-preview.py
       - run: python3 backend/build-tafsir-preview.py
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node backend/browser-live-review.mjs --tafsir
       - uses: actions/upload-artifact@v4
         with:
           name: abqari-complete-tafsir-review
