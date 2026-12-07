@@ -31,8 +31,9 @@ async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fet
  if(!p||p.op==='clarify')return null;
  if(p.op==='count'||p.op==='order')return {type:'fact',fact:facts.fact(p.op,p.surah)};
  if(p.op==='chapter'||p.op==='verse')return {type:'quran',s:p.surah,a:p.ayah};
- if(p.op==='summary')return {type:'surah-topics',s:p.surah,a:null};
+
  const candidates=new Map();
+ if(p.op==='summary'&&evidence.chapterSamples){for(const d of evidence.chapterSamples(p.surah))candidates.set(evidenceId(d),d)}
  // Retrieve using multiple model-proposed search expressions, not a predefined question list.
  for(const term of p.terms){
   const query=(p.surah?'سورة '+facts.name(p.surah)+' ':p.scope==='quran'?'القرآن ':p.scope==='hadith'?'حديث ':'')+term;
@@ -43,5 +44,7 @@ async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fet
  const snippets=list.map(([id,d])=>({id,text:(d.kind==='tafsir'?d.row.translation:d.row.title+' '+d.row.hadeeth+' '+d.row.explanation).slice(0,280)}));
  const chosen=validateRagSelection(await ragCall(endpoint,{stage:'select',question,candidates:snippets},fetcher),list.map(([id])=>id));
  if(!chosen?.length)return null;
- return {type:'rag-evidence',found:{mode:'ai-selected',results:chosen.map(id=>candidates.get(id))}};
+ return {type:'rag-evidence',found:{mode:'ai-selected',scope:p.surah,results:chosen.map(id=>candidates.get(id))}};
 }
+
+export {parseRagJson,validateRagPlan,validateRagSelection,requestRagEvidence};
