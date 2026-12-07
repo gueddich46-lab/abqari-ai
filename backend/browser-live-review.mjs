@@ -57,7 +57,8 @@ try{
   assert.match(await last().innerText(),/1\.0\.0/);
   const more=last().getByRole('button',{name:/عرض المزيد/});
   const before=calls.length;
-  while(await more.isVisible())await more.click();
+  for(let step=0;step<6;step++){await more.click();await compare(25,Math.min(24+12*step,77))}
+  assert.equal(await more.isVisible(),false,'Pagination must stop after the last verse');
   assert.equal(calls.length,before);
   await compare(25,77);
   await ask('حدثني عن سورة الكهف',/110/,true);
