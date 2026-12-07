@@ -1,0 +1,28 @@
+name: Release candidate live acceptance (no deployment)
+on:
+  workflow_dispatch:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - '.github/workflows/release-candidate-live.yml'
+concurrency:
+  group: abqari-live-model-review
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: node backend/general-answer.test.mjs
+      - run: node backend/manual-audio.test.mjs
+      - run: node backend/voice-route.test.mjs
+      - run: python3 backend/import-tafsir-review.py
+      - run: python3 backend/build-quran-review.py
+      - run: python3 backend/build-https-preview.py
+      - run: python3 backend/build-tafsir-preview.py
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node backend/browser-live-review.mjs --tafsir
