@@ -29,3 +29,11 @@ assert.equal((await handleRag(req(input),{...env,RAG_LIMITER:{limit:async()=>({s
 const select={stage:'select',question:'موضوع',candidates:[{id:'q:2:153',text:'original'}]};
 assert.equal((await handleRag(req(select),env,reply,async()=>({ok:true,json:async()=>({choices:[{message:{content:'{"ids":["q:999:1"]}'}}]})}))).status,502);
 console.log('PASS_RAG_MOCK: two-stage AI intent and evidence selection, context, invalid IDs, injected fields, disabled route and rate limit. No live upstream tested.');
+
+const stages=[];
+const diagnostic=await requestRagEvidence('كيف نثبت وقت الشدة؟',null,facts,evidence,'https://example.invalid',mock,'',x=>stages.push(x));
+assert.equal(diagnostic.type,'rag-evidence');assert.deepEqual(stages,['plan-ok','candidates-ok','selection-ok']);
+await assert.rejects(()=>requestRagEvidence('سؤال',null,facts,evidence,'https://example.invalid',async()=>({ok:false,status:401,json:async()=>({error:'Unauthorized'})})),e=>e.ragStatus===401&&e.ragCode==='Unauthorized'&&e.ragStage==='plan');
+const noHits=[];assert.equal(await requestRagEvidence('سؤال',null,facts,{search:()=>({results:[]})},'https://example.invalid',mock,'',x=>noHits.push(x)),null);
+assert.deepEqual(noHits,['plan-ok','no-candidates']);
+console.log('PASS_DIAGNOSTICS: successful stages, rejected credentials and empty retrieval distinguished.');
