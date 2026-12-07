@@ -80,7 +80,7 @@ jobs:
       - name: Verify public preview HTTPS
         run: |
           python3 - <<'PY'
-          import urllib.request,json,time,hashlib,pathlib
+          import urllib.request,json,time,hashlib,pathlib,os
           page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-rag-answer-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
