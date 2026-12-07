@@ -125,7 +125,21 @@ function mountTafsir(facts,normalize){
   if(found.mode==='reported-merit')add('strong',found.verseRank?'آية الكرسي — البقرة، الآية 255':'سورة الفاتحة');
   else add('strong',found.mode==='ai-selected'?'أدلة اختارها محرك فهم السؤال من الذاكرة':'مواد مرتبطة بسؤالك من الذاكرة المحلية');
   add('p',found.mode==='reported-merit'?'ورد بيان فضلها في الحديث أدناه. لا يعني ذلك أن بقية الآيات غير مهمة، ولا نرتب جميع الآيات دون دليل.':'هذه نتائج استرجاع من المصادر، وليست حكمًا شرعيًا أو إجابة مؤكدة على كل تفاصيل السؤال.');
-  for(const d of found.results){const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;padding:10px 0;margin:8px 0';box.append(section);
+  let sourceParent=box;
+  if(found.mode==='ai-selected'&&Array.isArray(found.explanation)&&found.explanation.length){
+   const ids=found.results.map(evidenceId);
+   add('strong','شرح موجز من المصادر');
+   for(const point of found.explanation){
+    const p=add('p',point.text);
+    p.style.cssText='line-height:1.9;margin:12px 0;white-space:pre-wrap';
+    const labels=point.ids.map(id=>{const d=found.results[ids.indexOf(id)];return d.kind==='tafsir'?'سورة '+facts.name(d.s)+'، الآية '+d.a:'حديث رقم '+d.row.id});
+    const ref=add('small','المراجع: '+labels.join(' • '));ref.style.cssText='display:block;opacity:.8;font-size:12px';
+   }
+   add('p','الشرح صياغة آلية للمقاطع المختارة، وقد يخطئ في فهمها. راجع النص والتفسير أدناه؛ ليس فتوى.');
+   sourceParent=document.createElement('details');sourceParent.style.cssText='margin-top:12px;border-top:1px solid #9486dd55;padding-top:10px';box.append(sourceParent);
+   add('summary','عرض الأدلة الأصلية والتفسير والمراجع ('+found.results.length+')',sourceParent);
+  }
+  for(const d of found.results){const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;padding:10px 0;margin:8px 0';sourceParent.append(section);
    if(d.kind==='tafsir'){add('strong','سورة '+facts.name(d.s)+' — الآية '+d.a,section);const p=add('p',d.verse,section);p.style.cssText='font-family:HafsReview!important;font-size:28px;line-height:2.2;white-space:pre-wrap';p.hidden=true;p.style.display='none';document.fonts.load('28px HafsReview').then(v=>{if(v.length&&v.every(f=>f.status==='loaded')){p.hidden=false;p.style.display=''}else p.remove()}).catch(()=>p.remove());add('strong','التفسير الميسر',section);add('p',d.row.translation,section);if(d.row.footnotes)add('p',d.row.footnotes,section);const a=add('a','المصدر: التفسير الميسر '+d.s+':'+d.a,section);a.href=memory.source+d.s;a.target='_blank';a.rel='noopener noreferrer'}
    else{add('strong',d.row.title,section);add('p',d.row.hadeeth,section);add('p',d.row.grade+' — '+d.row.attribution,section);add('p',d.row.explanation,section);add('p',d.row.reference,section);const a=add('a','المصدر: موسوعة الأحاديث النبوية',section);a.href='https://hadeethenc.com/ar/browse/hadith/'+d.row.id;a.target='_blank';a.rel='noopener noreferrer'}
   }
