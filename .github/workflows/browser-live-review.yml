@@ -1,10 +1,9 @@
 name: Browser and live model acceptance review (no deployment)
 on:
-  push:
-    branches: [abqari-v2-avatar]
-    paths:
-      - 'backend/browser-live-review.mjs'
-      - '.github/workflows/browser-live-review.yml'
+  workflow_dispatch:
+concurrency:
+  group: abqari-live-model-review
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
