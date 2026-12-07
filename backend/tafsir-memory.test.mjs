@@ -16,3 +16,12 @@ assert.equal(mem.resolve('تفسير سورة مجهولة').type,'tafsir-clarif
 assert.equal(mem.resolve('تفسير آية 999 من سورة الفرقان').type,'tafsir-clarify');
 assert.equal(mem.resolve('ما هي الذرة'),null);
 console.log('PASS_TAFSIR: 342 chapter queries, all 6236 stored commentaries and footnotes unchanged, references and followup checked.');
+
+for(let s=1;s<=114;s++){for(const q of ['اريد اهم ما جاء في سوره '+names[s-1],'عن ماذا تتحدث سورة '+names[s-1],'ملخص سورة '+names[s-1],'ما هي موضوعات سورة '+names[s-1]])assert.deepEqual(mem.resolve(q),{type:'surah-topics',s,a:null},q);}
+for(const q of ['أهم ما جاء فيها','ما هي موضوعاتها','لخصها','عن ماذا تتحدث هذه السورة'])assert.deepEqual(mem.resolve(q,18),{type:'surah-topics',s:18,a:null},q);
+for(const q of ['ملخص درس الرياضيات','عن ماذا تتحدث رواية البؤساء','أهم ما جاء في قانون نيوتن','لخص موضوع الذرة'])assert.equal(mem.resolve(q),null,q);
+assert.equal(mem.topics(18).length,8);
+assert.equal(mem.topics(18).filter(t=>/أصحاب الكهف|صاحب الجنتين|موسى|ذو القرنين/.test(t[2])).length,4);
+assert.equal(mem.topics(3),null);
+for(const s of [1,2,18,25,112])for(const [a,b] of mem.topics(s))assert.equal(mem.get(s).slice(a-1,b).length,b-a+1);
+console.log('PASS_TOPICS: 456 all-surah intent queries, four context followups, general-topic isolation and five indexed surahs.');
