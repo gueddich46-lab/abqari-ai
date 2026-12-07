@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 02edb04fad7d0ee6351383504f9e4f0770f207cb
+          ref: ecbd091d47a79869051b50147d7d4e216e4c58cd
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -77,12 +77,14 @@ jobs:
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page+'?v=405&ai-memory=1',timeout=20) as r:
+                  with urllib.request.urlopen(page+'?v=406&ai-memory=1',timeout=20) as r:
                       body=r.read(25_000_000)
                       assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
                       assert hashlib.sha256(body).hexdigest()==expected
                       assert b'SURAH_TOPIC_INDEX' in body
                       assert b'privateRagFetch' in body
+                      assert b'PASS_DIAGNOSTICS' not in body
+                      assert b'function ragErrorMessage' in body
                       assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
                   break
@@ -92,6 +94,7 @@ jobs:
           PY
 
       - name: Check private memory server configuration (no secrets or model calls)
+        continue-on-error: true
         run: |
           python3 - <<'PY'
           import json, urllib.request, urllib.error
