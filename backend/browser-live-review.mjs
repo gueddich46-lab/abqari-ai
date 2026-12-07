@@ -1,7 +1,8 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const html=fs.readFileSync('review-output/abqari-4-0-review.html','utf8');
+const withTafsir=process.argv.includes('--tafsir');
+const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const url=origin+'/abqari-ai/internal-test.html';
 const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
@@ -41,6 +42,37 @@ try{
  await ask('عدد آيات سورة الفرقان',/77/,true);
  await ask('كم عدد آياتها',/77/,true);
  await ask('حديث عن الصبر',/متن الحديث/,true);
+
+ if(withTafsir){
+  const source=JSON.parse(fs.readFileSync('tafsir-review/tafsir.json','utf8'));
+  const chapter=s=>source.records.filter(r=>Number(r.sura)===s);
+  const last=()=>page.locator('#messages .assistant').last();
+  async function compare(s,limit){
+   const expected=chapter(s).slice(0,limit);
+   const actual=await last().locator('section').evaluateAll(nodes=>nodes.map(n=>({label:n.querySelector('strong').textContent,text:n.querySelector('p').textContent,footnotes:n.querySelectorAll('p')[1]?.textContent||''})));
+   assert.deepEqual(actual,expected.map(r=>({label:'تفسير الآية '+r.aya,text:r.translation,footnotes:r.footnotes})));
+  }
+  await ask('تفسير سورة الفرقان',/التفسير الميسر/,true);
+  await compare(25,12);
+  assert.match(await last().innerText(),/1\.0\.0/);
+  const more=last().getByRole('button',{name:/عرض المزيد/});
+  const before=calls.length;
+  while(await more.isVisible())await more.click();
+  assert.equal(calls.length,before);
+  await compare(25,77);
+  await ask('حدثني عن سورة الكهف',/110/,true);
+  await compare(18,12);
+  await ask('تفسير هذه السورة',/سورة الكهف/,true);
+  await compare(18,12);
+  await ask('تفسير الآية 1 من سورة الفاتحة',/تفسير الآية 1/,true);
+  await compare(1,1);
+  await ask('تفسير آية 999 من سورة الفرقان',/حدد اسم السورة/,true);
+  assert.equal(await last().locator('section').count(),0);
+  await ask('شرح سورة الناس',/التفسير الميسر/,true);
+  await compare(114,6);
+  console.log('TAFSIR_UI_VERBATIM_PASS: complete pagination, contextual lookup, source attribution, invalid reference, no API call');
+ }
+
  await ask('ما هي الذرة في العلوم',/نواة|إلكترون|الكترون/);
  await ask('كيف يعمل الحاسوب',/معالج|تعليمات|معالجة/);
  await ask('كم حاصل جمع 7 و5',/(?<!\d)(12|١٢)(?!\d)/);
