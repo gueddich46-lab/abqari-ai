@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: c53a61e964b755028b8b6d2d95411e9de29812fc
+          ref: 01b0f455c149cec8e1acd0d99f695c099a60d191
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -76,10 +76,11 @@ jobs:
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page+'?v=403',timeout=20) as r:
+                  with urllib.request.urlopen(page+'?v=404',timeout=20) as r:
                       body=r.read(25_000_000)
                       assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
                       assert hashlib.sha256(body).hexdigest()==expected
+                      assert b'SURAH_TOPIC_INDEX' in body
                   print('HTTPS preview served successfully')
                   break
               except Exception:
