@@ -16,3 +16,7 @@ assert.deepEqual(await ask('اكتب آية من القرآن',[],url,stub('unus
 await assert.rejects(()=>ask('سؤال',[],url,async()=>({ok:false,status:429})));
 await assert.rejects(()=>ask('أ'.repeat(2200),[],url,stub('unused')));
 console.log('PASS: unified general answer, bounded retry, no blocked text leaked, network and length errors.');
+
+const longHistory=Array.from({length:14},(_,i)=>({role:i%2?'assistant':'user',content:'نص علمي '.repeat(300)}));
+await ask('اشرح الفكرة',longHistory,url,async(_,opts)=>{assert.ok(new TextEncoder().encode(opts.body).length<=11500);const body=JSON.parse(opts.body);assert.equal(body.history.length%2,0);assert.ok(body.history.every(x=>x.content.length<=2000));assert.ok(body.history.length<10);return {ok:true,json:async()=>({reply:'شرح علمي'})}});
+console.log('PASS: long Arabic conversation respects server byte budget and retains complete pairs.');
