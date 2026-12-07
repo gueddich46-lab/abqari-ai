@@ -1,0 +1,36 @@
+name: Test Abqari semantic review (no deployment)
+on:
+  push:
+    branches: [abqari-v4-semantic-review]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit and contract tests
+        run: |
+          node --check backend/https-preview-router.js
+          node backend/semantic-intent.test.mjs
+          node backend/context-guard.test.mjs
+          node backend/general-answer.test.mjs
+          node backend/manual-audio.test.mjs
+          node backend/memory-planner.test.mjs
+          node backend/ai-memory-rag.test.mjs
+      - name: Build local review (no upload)
+        run: |
+          python3 backend/import-tafsir-review.py
+          node backend/tafsir-memory.test.mjs
+          python3 backend/build-quran-review.py
+          python3 backend/build-https-preview.py
+          python3 backend/build-tafsir-preview.py
+      - name: Browser regression with mocked API
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node backend/browser-live-review.mjs --tafsir --local-only
+          node backend/browser-live-review.mjs --tafsir --explain-review
+          node backend/browser-live-review.mjs --tafsir --context-review
+          node backend/browser-live-review.mjs --tafsir --semantic-review
