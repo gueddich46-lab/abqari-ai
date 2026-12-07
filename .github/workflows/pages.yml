@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 5ac0ed430f68f12414ef27d46c6df90bc7edfba9
+          ref: 1c5af89bd60dc2ff60498459fbad1c6297750910
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -35,6 +35,7 @@ jobs:
           node _preview-build/backend/manual-audio.test.mjs
           node _preview-build/backend/memory-planner.test.mjs
           node _preview-build/backend/context-guard.test.mjs
+          node _preview-build/backend/general-answer.test.mjs
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
       - name: Persist independent 4.0 review page
@@ -65,12 +66,15 @@ jobs:
       - name: Verify public preview HTTPS
         run: |
           python3 - <<'PY'
-          import urllib.request,json,time
+          import urllib.request,json,time,hashlib,pathlib
           page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-review.html'
+          expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page,timeout=15) as r:
-                      assert r.status==200 and b'4.0-internal-review' in r.read(200000)
+                  with urllib.request.urlopen(page+'?v=402',timeout=20) as r:
+                      body=r.read(25_000_000)
+                      assert r.status==200 and b'4.0-unified-review' in body[:200000]
+                      assert hashlib.sha256(body).hexdigest()==expected
                   print('HTTPS preview served successfully')
                   break
               except Exception:
@@ -79,4 +83,4 @@ jobs:
           PY
       - name: Verify live AI separately
         continue-on-error: true
-        run: python3 _preview-build/backend/review-live-ai.py
+        run: node _preview-build/backend/live-visibility-review.mjs
