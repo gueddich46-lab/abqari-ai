@@ -4,11 +4,12 @@ import fs from 'node:fs';
 const withTafsir=process.argv.includes('--tafsir');
 const localOnly=process.argv.includes('--local-only');
 const contextReview=process.argv.includes('--context-review');
+const semanticReview=process.argv.includes('--semantic-review');
 let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
-const url=origin+'/abqari-ai/internal-test.html'+(explainReview?'?ai-memory=1&ai-answer=1':'');
+const url=origin+'/abqari-ai/internal-test.html'+(semanticReview?'?ai-intent=1':explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -19,6 +20,18 @@ await page.route(endpoint+'/**',async route=>{
  const req=route.request();
  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}});return}
  calls.push(req.postDataJSON());
+ if(semanticReview){
+  assert.equal(new URL(req.url()).pathname,'/intent');
+  const body=calls.at(-1);
+  let decision;
+  if(body.question==='من هو مؤسس فيسبوك؟')decision={route:'general',query:'',answer:'مارك زوكربيرغ.'};
+  else if(body.question==='متى ولد؟'){assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');decision={route:'general',query:'',answer:'ولد في 14 مايو 1984.'}}
+  else if(body.question==='كم عمره اليوم؟'){assert.match(body.history.at(-1).content,/1984/);decision={route:'general',query:'',answer:'عمره 42 سنة.'}}
+  else if(body.question==='كم عدد آيات القرآن الكريم؟')decision={route:'religious',query:'كم عدد آيات القرآن الكريم',answer:''};
+  else if(body.question==='كيف يعمل الحاسوب؟'){assert.ok(body.local);decision={route:'general',query:'',answer:'يعمل بواسطة المعالج والذاكرة.'}}
+  else{await route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'offline'})});return}
+  await route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify(decision)});return;
+ }
  if(contextReview){
   const body=calls.at(-1);
   const n=calls.length;
@@ -86,6 +99,22 @@ try{
   if(local)assert.equal(calls.length,before,q+' must remain local');
   else assert.ok(calls.length>before,q+' must use live model');
   checked++;console.log('UI PASS',q);
+ }
+ if(semanticReview){
+  await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
+  await ask('متى ولد؟',/1984/);
+  await ask('كم عمره اليوم؟',/42/);
+  assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/الذاكرة المحلية|متن الحديث/);
+  await ask('كم عدد آيات القرآن الكريم؟',/6236/);
+  await ask('كيف يعمل الحاسوب؟',/المعالج/);
+  await page.locator('#prompt').fill('سؤال عند تعطل الخادم');
+  await page.locator('#form button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
+  assert.match(await page.locator('#messages .assistant').last().innerText(),/غير متاح/);
+  assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/الذاكرة المحلية|متن الحديث/);
+  assert.equal(calls.length,6);assert.deepEqual(errors,[]);
+  console.log('PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
+  await browser.close();process.exit(0);
  }
  if(contextReview){
   await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
