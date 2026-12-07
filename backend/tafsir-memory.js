@@ -1,3 +1,57 @@
+// Shared retrieval engine: index original Quran, commentary and hadith evidence, never invent quotations.
+// Lightweight Arabic lexical retrieval, not a neural semantic model.
+function createEvidenceIndex(verses,commentary,hadith,facts,normalize){
+ const stop=new Set('ما ماذا من في عن على الى ان او ام هل هو هي هذا هذه ذلك التي الذي الذين التي كيف لماذا متي اين اريد اريدك اعطني اذكر اخبرني قل لي نحب نعرف شنو شنوه شنوما بالله فضلك سمحت يا عبقري اشرح تفسير شرح معني معاني معنى موضوع حول جاء ورد يقول قال تحدث تتحدث يتحدث ذكر اذكرلي دلائل ادله دليل امثله مثال بعض كل القرآن القران الكريم كتاب الله سوره السوره سور السور ايه الايه ايات الايات حديث الحديث احاديث الاحاديث النبويه الرسول النبي'.split(' '));
+ const aliases=[
+ ['اهم','اعظم','افضل','ابرز','فضل','فضائل','عظيم','عظمه','افضليه'],
+ ['ايه','ايات','الايه','الايات'],['سوره','سور','السوره','السور'],
+ ['الصبر','الصابرين','صابر','يصبر','اصبر','صبر','صابرين'],
+ ['الوالدين','الوالدان','والديه','والديك','ابويه','ابويك','اباء','امهات'],
+ ['رحمه','الرحمه','رحيم','يرحم','رحمت'],
+ ['رزق','الرزق','ارزاق','يرزق','رزقهم'],
+ ['المغفره','مغفره','يغفر','غفران','استغفار','الاستغفار','اغفر'],
+ ['التوبه','توبه','تاب','يتوب','توبوا'],
+ ['الظلم','ظلم','ظالم','ظالمين','الظالمين'],
+ ['الصدق','صدق','صادق','الصادقين','صادقين']
+ ];
+ const stem=w=>w.replace(/^(?:وال|فال|بال|كال|لل|ال)(?=.{3,})/u,'').replace(/(?:هم|كم|نا|ها|ون|ين|ات)$/u,m=>w.length-m.length>=4?'':m);
+ const concept=new Map();for(const group of aliases){const key=stem(group[0]);for(const w of group)concept.set(stem(w),key)}
+ const token=w=>concept.get(stem(w))||stem(w);
+ const words=t=>normalize(t).split(' ').filter(Boolean).map(token).filter(w=>w.length>=2);
+ const ignored=new Set([...stop].map(token));
+ const docs=[],postings=new Map(),verseMap=new Map(verses.map(v=>[v[0]+':'+v[1],v[2]]));
+ const put=(d,fields)=>{const id=docs.length;const weights=new Map();for(const [value,weight] of fields)for(const w of new Set(words(value)))if(!ignored.has(w)||w===token('ايه')||w===token('سوره'))weights.set(w,(weights.get(w)||0)+weight);docs.push(d);for(const [w,weight] of weights){if(!postings.has(w))postings.set(w,[]);postings.get(w).push([id,weight])}};
+ for(const r of commentary){const s=Number(r.sura),a=Number(r.aya),text=verseMap.get(s+':'+a);if(typeof text!=='string')throw Error('Missing verse evidence');put({kind:'tafsir',s,a,row:r,verse:text},[[text,3],[r.translation,2],[r.footnotes,1]])}
+ for(const r of hadith)put({kind:'hadith',row:r},[[r.title,6],[r.hadeeth,4],[r.explanation,2],[(r.categories||[]).join(' '),1]]);
+ const rankWords=new Set(aliases[0].map(stem));
+ function search(question,last=null){
+  const n=normalize(question),raw=n.split(' ');if(!n||n.length>800)return {results:[]};
+  const quranScope=/(?:^| )(?:القران|المصحف|كتاب الله|ايه|ايات|الايه|الايات|سوره|السوره|سور|السور)(?: |$)/u.test(n);
+  const hadithScope=/(?:^| )(?:حديث|الحديث|احاديث|الاحاديث|السنه|الرسول|النبي)(?: |$)/u.test(n);
+  const ranking=raw.some(w=>rankWords.has(stem(w)));
+  const verseRank=ranking&&raw.some(w=>aliases[1].includes(w)),surahRank=ranking&&raw.some(w=>aliases[2].includes(w));
+  let scope=null;for(let i=0;i<raw.length;i++)if(['سوره','السوره'].includes(raw[i])){for(let size=3;size>=1;size--){const s=facts.surah(raw.slice(i+1,i+1+size).join(' '));if(s){scope=s;break}}}
+  if(!scope&&last&&/(?:هذه السوره|هذي السوره|فيها|منها)/.test(n))scope=facts.surah(last);
+  let terms=[...new Set(words(n).filter(w=>!ignored.has(w)))];
+  if(verseRank||surahRank){
+   // A comparative claim requires explicit source evidence, not a popularity ranking.
+   const evidence=docs.filter(d=>d.kind==='hadith'&&(!scope)&&(
+    verseRank&&[65059,100079].includes(Number(d.row.id))||
+    surahRank&&[10112].includes(Number(d.row.id))));
+   if(evidence.length)return {mode:'reported-merit',results:evidence.slice(0,1),verseRank,surahRank};
+   // If the required source is missing, no unsupported superiority claim.
+   return {mode:'unverified-merit',results:[]};
+  }
+  if(!terms.length)return {results:[]};
+  const scores=new Map();
+  for(const w of terms){const hits=postings.get(w)||[];const idf=Math.log(1+docs.length/(1+hits.length));for(const [id,weight] of hits){const d=docs[id];if(scope&&(d.kind!=='tafsir'||d.s!==scope))continue;if(hadithScope&&!quranScope&&d.kind!=='hadith')continue;if(quranScope&&!hadithScope&&d.kind!=='tafsir')continue;const v=scores.get(id)||{id,score:0,hits:0};v.score+=idf*weight;v.hits++;scores.set(id,v)}}
+  const min=terms.length>=3?2:1;
+  const results=[...scores.values()].filter(v=>v.hits>=min&&v.hits/terms.length>=.45).sort((a,b)=>b.hits-a.hits||b.score-a.score||a.id-b.id).slice(0,5).map(x=>docs[x.id]);
+  return {mode:'related',results,scope,terms};
+ }
+ return Object.freeze({search,documentCount:docs.length});
+}
+
 // Topic headings authored as a separate index, not alterations of the publisher's commentary.
 // Each range points to the unchanged commentary; no generated religious answer at runtime.
 // Reference review: https://dorar.net/tafseer/1, /2, /18, /25, /112 and QuranEnc Arabic Muyassar.
@@ -58,7 +112,24 @@ function createTafsirMemory(data,facts,normalize){
 function mountTafsir(facts,normalize){
  const node=document.getElementById('tafsir-review-data');
  if(!node)return null;
- const memory=createTafsirMemory(JSON.parse(node.textContent),facts,normalize);
+ const raw=JSON.parse(node.textContent);
+ const memory=createTafsirMemory(raw,facts,normalize);
+ const quranData=JSON.parse(document.getElementById('quran-review-data').textContent);
+ const hadithData=JSON.parse(document.getElementById('hadith-review-data').textContent);
+ const evidence=createEvidenceIndex(quranData.verses,raw.records,hadithData.records,facts,normalize);
+ function displayEvidence(found,value){
+  cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble('','assistant');
+  const add=(tag,text,parent=box)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+  if(found.mode==='reported-merit')add('strong',found.verseRank?'آية الكرسي — البقرة، الآية 255':'سورة الفاتحة');
+  else add('strong','مواد مرتبطة بسؤالك من الذاكرة المحلية');
+  add('p',found.mode==='reported-merit'?'ورد بيان فضلها في الحديث أدناه. لا يعني ذلك أن بقية الآيات غير مهمة، ولا نرتب جميع الآيات دون دليل.':'هذه نتائج استرجاع من المصادر، وليست حكمًا شرعيًا أو إجابة مؤكدة على كل تفاصيل السؤال.');
+  for(const d of found.results){const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;padding:10px 0;margin:8px 0';box.append(section);
+   if(d.kind==='tafsir'){add('strong','سورة '+facts.name(d.s)+' — الآية '+d.a,section);const p=add('p',d.verse,section);p.style.cssText='font-family:HafsReview!important;font-size:28px;line-height:2.2;white-space:pre-wrap';document.fonts.load('28px HafsReview').then(v=>{if(!v.length)p.remove()}).catch(()=>p.remove());add('strong','التفسير الميسر',section);add('p',d.row.translation,section);if(d.row.footnotes)add('p',d.row.footnotes,section);const a=add('a','المصدر: التفسير الميسر '+d.s+':'+d.a,section);a.href=memory.source+d.s;a.target='_blank';a.rel='noopener noreferrer'}
+   else{add('strong',d.row.title,section);add('p',d.row.hadeeth,section);add('p',d.row.grade+' — '+d.row.attribution,section);add('p',d.row.explanation,section);add('p',d.row.reference,section);const a=add('a','المصدر: موسوعة الأحاديث النبوية',section);a.href='https://hadeethenc.com/ar/browse/hadith/'+d.row.id;a.target='_blank';a.rel='noopener noreferrer'}
+  }
+  add('p','المصادر مسترجعة حرفيًا من الذاكرة، والمحتوى الديني لا يزال للمراجعة العلمية.');box.scrollIntoView({block:'start'});
+ }
+
  function display(r,value){
   cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');
   const box=bubble('','assistant');
@@ -101,5 +172,5 @@ function mountTafsir(facts,normalize){
   add('p','نص التفسير كما ورد من الناشر؛ نسخة مراجعة داخلية. لا قراءة صوتية اصطناعية.');
   box.scrollIntoView({block:'start'});
  }
- return Object.freeze({...memory,display});
+ return Object.freeze({...memory,display,evidence,displayEvidence});
 }
