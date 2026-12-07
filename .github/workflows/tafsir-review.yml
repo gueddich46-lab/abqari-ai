@@ -4,6 +4,9 @@ on:
     branches: [abqari-v2-avatar]
     paths:
       - 'backend/import-tafsir-review.py'
+      - 'backend/tafsir-memory.js'
+      - 'backend/tafsir-memory.test.mjs'
+      - 'backend/build-tafsir-preview.py'
       - '.github/workflows/tafsir-review.yml'
 permissions:
   contents: read
@@ -14,7 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 backend/import-tafsir-review.py
+      - run: node backend/tafsir-memory.test.mjs
+      - run: python3 backend/build-quran-review.py
+      - run: python3 backend/build-https-preview.py
+      - run: python3 backend/build-tafsir-preview.py
       - uses: actions/upload-artifact@v4
         with:
           name: abqari-complete-tafsir-review
-          path: tafsir-review/
+          path: |
+            tafsir-review/
+            review-output/abqari-4-0-tafsir-review.html
