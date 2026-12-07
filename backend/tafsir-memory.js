@@ -48,12 +48,13 @@ function mountTafsir(facts,normalize){
   let shown=0;
   const more=document.createElement('button');more.type='button';more.className='reply-listen';
   function next(){
+   if(shown>=rows.length)return;
    for(const row of rows.slice(shown,shown+12)){
     const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;padding:10px 0;margin:8px 0';body.append(section);
     add('strong','تفسير الآية '+row.aya,section);const p=add('p',row.translation,section);p.style.whiteSpace='pre-wrap';
     if(row.footnotes){const foot=add('p',row.footnotes,section);foot.style.whiteSpace='pre-wrap'}
    }
-   shown=Math.min(shown+12,rows.length);more.hidden=shown===rows.length;more.textContent='عرض المزيد ('+shown+' / '+rows.length+')';
+   shown=Math.min(shown+12,rows.length);more.hidden=shown===rows.length;more.disabled=more.hidden;more.style.display=more.hidden?'none':'';more.textContent='عرض المزيد ('+shown+' / '+rows.length+')';
   }
   more.onclick=next;box.append(more);next();
   const link=add('a','المصدر: التفسير الميسر — مجمع الملك فهد، QuranEnc.com، الإصدار '+memory.edition);
