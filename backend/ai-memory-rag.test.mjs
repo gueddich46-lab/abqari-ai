@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const client=read('./ai-memory-rag.js').split('\nexport {')[0];
 const server=read('./ai-memory-rag-worker.js').split('\n').slice(1).join('\n').split('\nexport {')[0];
-const {requestRagEvidence,validateRagPlan,validateRagSelection,handleRag}=new Function(client+'\n'+server+'\nreturn {requestRagEvidence,validateRagPlan,validateRagSelection,handleRag}')();
+const {requestRagEvidence,validateRagPlan,validateRagSelection,validateRagExplanation,handleRag}=new Function(client+'\n'+server+'\nreturn {requestRagEvidence,validateRagPlan,validateRagSelection,validateRagExplanation,handleRag}')();
 const facts={name:s=>s===18?'الكهف':'البقرة',verseCount:s=>s===18?110:286,fact:(kind,s)=>({kind,s})};
 const p={op:'search',surah:null,ayah:null,scope:'quran',terms:['الصبر','الثبات']};
 const a={kind:'tafsir',s:2,a:153,row:{translation:'source one'}},b={kind:'tafsir',s:18,a:28,row:{translation:'source two'}};
@@ -74,3 +74,21 @@ const selected=await handleRag(req(select),env,reply,async(url,opts)=>{
 });
 assert.deepEqual(selected.body,{ids:['q:2:153']});
 console.log('PASS_STRICT_SCHEMA: constrained plan and selection, invalid response fallback, clarification normalization.');
+
+const explanation={points:[{text:'الصبر يعين الإنسان على الثبات أمام الصعوبات.',ids:['q:2:153']}]};
+assert.deepEqual(validateRagExplanation(explanation,['q:2:153']),explanation.points);
+for(const bad of [{points:[]},{points:[{text:'هذه فقرة منسوبة إلى مرجع غير موجود',ids:['q:1:999']}]},{points:[{text:'قال الله كلام غير موثق',ids:['q:2:153']}]},{points:[{text:'تفسير مع علامة اقتباس ﴿ غير مقبولة',ids:['q:2:153']}]},{points:[{text:'شرح لا يحتوي على مصادر',ids:[]}]}])assert.equal(validateRagExplanation(bad,['q:2:153']),null);
+let explainCalls=[];let explainStages=[];
+const explained=await requestRagEvidence('كيف نثبت وقت الشدة؟',null,facts,evidence,'https://example.invalid',async(_,opts)=>{const body=JSON.parse(opts.body);explainCalls.push(body);return {ok:true,json:async()=>body.stage==='plan'?p:body.stage==='select'?{ids:['q:2:153']}:explanation}},'',x=>explainStages.push(x),true);
+assert.deepEqual(explained.found.explanation,explanation.points);assert.deepEqual(explainCalls.map(x=>x.stage),['plan','select','explain']);assert.deepEqual(explainCalls[2].candidates,[{id:'q:2:153',text:'source one'}]);
+assert.equal(explainStages.at(-1),'explain-ok');
+const kept=await requestRagEvidence('سؤال',null,facts,evidence,'https://example.invalid',async(_,opts)=>{const body=JSON.parse(opts.body);return {ok:body.stage!=='explain',status:502,json:async()=>body.stage==='plan'?p:body.stage==='select'?{ids:['q:2:153']}:{error:'Invalid model output'}}},'',()=>{},true);
+assert.deepEqual(kept.found.results,[a]);assert.equal(kept.found.explanation,undefined);
+const explainedServer=await handleRag(req({stage:'explain',question:'موضوع',candidates:[{id:'q:2:153',text:'original'}]}),env,reply,async(url,opts)=>{
+ if(url.endsWith('/models'))return catalogOk();
+ const schema=JSON.parse(opts.body).response_format.json_schema.schema;
+ assert.deepEqual(schema.properties.points.items.properties.ids.items.enum,['q:2:153']);
+ return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(explanation)}}]})};
+});
+assert.deepEqual(explainedServer.body,explanation);
+console.log('PASS_CITED_EXPLANATION: optional synthesis, selected-source-only input, invalid ID and quotation-marker rejection, fallback preserves original evidence. Semantic quality not verified.');
