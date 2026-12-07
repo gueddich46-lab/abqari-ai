@@ -78,6 +78,19 @@ try{
   assert.equal(await last().locator('section').count(),0);
   await ask('شرح سورة الناس',/التفسير الميسر/,true);
   await compare(114,6);
+  await ask('اريد اهم ما جاء في سوره الكهف',/أبرز موضوعات سورة الكهف/,true);
+  for(const topic of ['أصحاب الكهف','صاحب الجنتين','موسى والعبد الصالح','ذو القرنين'])assert.ok((await last().innerText()).includes(topic),topic);
+  const section=last().locator('section').filter({hasText:'أصحاب الكهف'});
+  await section.locator('summary').click();
+  await section.locator('details strong').first().waitFor();
+  const expected=chapter(18).slice(8,26);
+  const actual=await section.locator('details p').allTextContents();
+  assert.deepEqual(actual,expected.flatMap(r=>r.footnotes?[r.translation,r.footnotes]:[r.translation]));
+  await ask('ما هي موضوعاتها',/أبرز موضوعات سورة الكهف/,true);
+  await ask('ملخص سورة البقرة',/الصيام/,true);
+  await ask('أهم ما جاء في سورة الفرقان',/صفات عباد الرحمن/,true);
+  await ask('ملخص سورة آل عمران',/لم يُستكمل الفهرس الموضوعي/,true);
+  console.log('TOPIC_UI_PASS: exact user request, four stories, source excerpts, context, supported and pending topics.');
   console.log('TAFSIR_UI_VERBATIM_PASS: complete pagination, contextual lookup, source attribution, invalid reference, no API call');
  }
 
