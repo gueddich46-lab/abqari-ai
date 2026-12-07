@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: f0d5643e528d3e29ca594cce95223fdb51e96d2e
+          ref: 345c8761977d64fe1773ca10fa6c081b98a07975
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -51,23 +51,25 @@ jobs:
           npx playwright install --with-deps chromium
           node backend/browser-live-review.mjs --tafsir --local-only
           node backend/browser-live-review.mjs --tafsir --explain-review
+          node backend/browser-live-review.mjs --tafsir --context-review
       - name: Persist separate explanatory review page
         run: |
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-4-0-rag-answer-review.html
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-4-1-context-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-4-0-rag-answer-review.html
+          git add -- abqari-4-1-context-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist separate Abqari cited-answer review"
+            git commit -m "Persist separate Abqari 4.1 context review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-1-context-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-4-1-context-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
+          cmp abqari-4-0-rag-answer-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
           cmp abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
           echo "Original index and successful evidence preview unchanged"
       - name: Upload website
@@ -81,11 +83,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib,os
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-rag-answer-review.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-1-context-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
               try:
-                  url=page+'?v=407&ai-memory=1&ai-answer=1&verify='+str(time.time_ns())
+                  url=page+'?v=410&ai-memory=1&ai-answer=1&verify='+str(time.time_ns())
                   req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/4.0.7'})
                   with urllib.request.urlopen(req,timeout=20) as r:
                       body=r.read(25_000_000)
