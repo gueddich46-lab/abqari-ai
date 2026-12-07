@@ -1,0 +1,22 @@
+name: AI memory retrieval review (no deployment)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/ai-memory-rag.js'
+      - 'backend/ai-memory-rag-worker.js'
+      - 'backend/ai-memory-rag.test.mjs'
+      - 'backend/worker.js'
+      - '.github/workflows/ai-memory-rag-review.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node backend/ai-memory-rag.test.mjs
+      - run: node --experimental-default-type=module --check backend/worker.js
+      - run: node --experimental-default-type=module --check backend/ai-memory-rag-worker.js
+      - run: node --experimental-default-type=module --check backend/ai-memory-rag.js
