@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const withTafsir=process.argv.includes('--tafsir');
 const localOnly=process.argv.includes('--local-only');
+const contextReview=process.argv.includes('--context-review');
 let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
@@ -18,6 +19,14 @@ await page.route(endpoint+'/**',async route=>{
  const req=route.request();
  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}});return}
  calls.push(req.postDataJSON());
+ if(contextReview){
+  const body=calls.at(-1);
+  const n=calls.length;
+  if(n===2||n===3){assert.equal(body.history.at(-2).content,'من هو مؤسس فيسبوك؟');assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');assert.match(body.message,/سياق الحوار/);}
+  const reply=n===1?'مارك زوكربيرغ.':n===2?'قال رسول الله':n===3?'ولد في 14 مايو 1984.':'بالتونسي: مارك تولد في 14 ماي 1984.';
+  if(n===4){assert.equal(body.history.at(-2).content,'متى ولد؟');assert.match(body.history.at(-1).content,/1984/);}
+  await route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({reply})});return;
+ }
  if(localOnly){await route.fulfill({status:429,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'Simulated rate limit for UI handling test'})});return}
  // Pace acceptance traffic; never retry a quota error in a loop.
  const delay=Math.max(0,6500-(Date.now()-lastRequest));
@@ -77,6 +86,15 @@ try{
   if(local)assert.equal(calls.length,before,q+' must remain local');
   else assert.ok(calls.length>before,q+' must use live model');
   checked++;console.log('UI PASS',q);
+ }
+ if(contextReview){
+  await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
+  await ask('متى ولد؟',/1984/);
+  await ask('اشرح لي ذلك باللهجة التونسية',/بالتونسي/);
+  assert.equal(calls.length,4);
+  assert.deepEqual(errors,[]);
+  console.log('PASS_CONTEXT_UI: browser preserves context on retry and style follow-up; mocked responses only.');
+  await browser.close();process.exit(0);
  }
  await ask('السلام عليكم',/وعليكم السلام/,true);
  await ask('من انت',/عبقري AI/,true);
