@@ -6,7 +6,8 @@ const localOnly=process.argv.includes('--local-only');
 let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
-const url=origin+'/abqari-ai/internal-test.html';
+const explainReview=process.argv.includes('--explain-review');
+const url=origin+'/abqari-ai/internal-test.html'+(explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -28,8 +29,43 @@ await page.route(endpoint+'/**',async route=>{
  await route.fulfill({status:response.status,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:await response.text()});
  }catch(e){await route.abort();}
 });
+if(explainReview){
+ await page.route('https://abqari-memory-review.gueddich46.workers.dev/**',async route=>{
+  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Content-Type':'application/json'};
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
+  const body=route.request().postDataJSON();calls.push(body);
+  assert.equal(route.request().headers()['authorization'],'Bearer '+'test'.repeat(8));
+  const output=body.stage==='plan'?{op:'search',surah:null,ayah:null,scope:'quran',terms:['الصبر','الثبات']}:body.stage==='select'?{ids:[body.candidates[0].id]}:{points:[{text:'تجربة شرح موجز مرتبط بمقطع من المصدر.',ids:[body.candidates[0].id]}]};
+  await route.fulfill({status:200,headers,body:JSON.stringify(output)});
+ });
+}
 try{
  await page.goto(url);await page.waitForFunction(()=>!!window.ABQARI_LOCAL_HADITH&&!!window.ABQARI_LOCAL_QURAN);
+ if(explainReview){
+  await page.getByText('تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة',{exact:true}).click();
+  await page.getByLabel('رمز تجربة الذاكرة').fill('test'.repeat(8));
+  await page.locator('#prompt').fill('ماذا يعلمنا القرآن عن التعامل مع مصاعب الحياة؟');
+  await page.locator('#form button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
+  const answer=page.locator('#messages .assistant').last();
+  assert.match(await answer.innerText(),/شرح موجز من المصادر/);
+  assert.match(await answer.innerText(),/تجربة شرح موجز مرتبط بمقطع من المصدر/);
+  assert.deepEqual(calls.map(x=>x.stage),['plan','select','explain']);
+  const details=answer.locator('details');
+  assert.equal(await details.getAttribute('open'),null);
+  await details.locator('summary').click();
+  const selected=calls[2].candidates[0];
+  const [kind,s,a]=selected.id.split(':');
+  assert.equal(kind,'q');
+  const source=JSON.parse(fs.readFileSync('tafsir-review/tafsir.json','utf8'));
+  const row=source.records.find(r=>Number(r.sura)===Number(s)&&Number(r.aya)===Number(a));
+  assert.ok(row);
+  assert.ok((await details.innerText()).includes(row.translation));
+  assert.deepEqual(errors,[]);
+  console.log('PASS_EXPLANATION_UI: all three simulated requests; explanation first, original source unchanged and expandable; no browser errors.');
+  process.exitCode=0;
+  await browser.close();process.exit(0);
+ }
  async function ask(q,pattern,local=false){
   const before=calls.length;
   await page.locator('#prompt').fill(q);
