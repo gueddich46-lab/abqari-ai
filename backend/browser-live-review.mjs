@@ -90,6 +90,17 @@ try{
   await ask('ملخص سورة البقرة',/الصيام/,true);
   await ask('أهم ما جاء في سورة الفرقان',/صفات عباد الرحمن/,true);
   await ask('ملخص سورة آل عمران',/لم يُستكمل الفهرس الموضوعي/,true);
+  await ask('ما هي اهم الايات في القران الكريم',/آية الكرسي/,true);
+  assert.ok((await last().innerText()).includes('255'));
+  assert.ok(await last().locator('a[href*="hadith/"]').count());
+  await ask('ما اعظم سورة في القرآن الكريم',/سورة الفاتحة/,true);
+  await ask('ماذا يقول القرآن عن الصبر',/مواد مرتبطة بسؤالك/,true);
+  assert.ok(await last().locator('a[href*="arabic_moyassar"]').count());
+  await ask('ما هي الآيات التي تتحدث عن بر الوالدين',/مواد مرتبطة بسؤالك/,true);
+  await ask('ما هي الآيات التي تتحدث عن الرزق',/مواد مرتبطة بسؤالك/,true);
+  await ask('أفضل آيات عن الصبر',/مواد مرتبطة بسؤالك/,true);
+  assert.doesNotMatch(await last().innerText(),/ورد بيان فضلها في الحديث أدناه/);
+  console.log('EVIDENCE_UI_PASS: exact user question with hadith evidence, unseen topics, and no external calls.');
   console.log('TOPIC_UI_PASS: exact user request, four stories, source excerpts, context, supported and pending topics.');
   console.log('TAFSIR_UI_VERBATIM_PASS: complete pagination, contextual lookup, source attribution, invalid reference, no API call');
  }
