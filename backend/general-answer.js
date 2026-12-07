@@ -14,9 +14,9 @@ async function requestGeneralAnswer(value,history,endpoint,fetcher=fetch){
  const first=prepareGeneralMessage(value);
  if(first.length>2000)throw Error('النص طويل. يرجى تقسيمه إلى أجزاء.');
  for(let attempt=0;attempt<2;attempt++){
-  const msg=attempt===0?first:'أجب مباشرة عن الطلب الآتي فقط. احذف المقدمات والتنبيهات غير المرتبطة به. لا تنشئ نصوصًا دينية أو أحكامًا شرعية. الطلب:\n'+value;
+  const msg=attempt===0?first:'أجب مباشرة عن الطلب الآتي مستعينًا بسياق الحوار لتحديد المقصود والضمائر، واطلب توضيحًا فقط إذا تعذر تحديد المرجع. احذف التعريف بالنفس والمقدمات والتنبيهات غير المرتبطة به. لا تنشئ نصوصًا دينية أو أحكامًا شرعية. الطلب:\n'+value;
   if(msg.length>2000)throw Error('النص طويل.');
-  const res=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:generalRequestBody(msg,attempt===0?history:[]),signal:AbortSignal.timeout(30000)});
+  const res=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:generalRequestBody(msg,history),signal:AbortSignal.timeout(30000)});
   if(!res.ok)throw Error(res.status===429?'بلغت الخدمة حد الاستخدام مؤقتًا.':'تعذر الاتصال بخدمة الذكاء الاصطناعي.');
   const data=await res.json(),answer=data.reply;
   if(typeof answer!=='string'||!answer.trim())throw Error('لم تصل إجابة صالحة.');
