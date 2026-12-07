@@ -19,7 +19,9 @@ if(tafsir)note.textContent='نسخة مراجعة • القرآن والأحا�
 note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4px 2px;margin:4px 0';
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
-let lastLocal=false,lastSurah=null;
+let lastLocal=false,lastSurah=null,lastQuestion='';
+// Explicit test opt-in only until the new server route has been deployed and verified.
+const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
 function classify(value){
  if(!quran||!hadith)return {type:'hold'};
  const interpretation=tafsir?.resolve(value,lastSurah);if(interpretation)return interpretation;
@@ -44,7 +46,15 @@ if(identity){e.preventDefault();e.stopImmediatePropagation();if(recognition)reco
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
-}let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
+}let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
+const previousQuestion=lastQuestion;lastQuestion=value;
+if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
+ cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
+ const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
+ try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,API_ENDPOINT,fetch,previousQuestion);if(planned)r=planned}catch{console.warn('AI memory route unavailable; using local retrieval');}
+ finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
+}
+if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
 if(tafsir&&r.type==='hold'){
  const found=tafsir.evidence.search(value,lastSurah);
  if(found.results.length){tafsir.displayEvidence(found,value);return}
