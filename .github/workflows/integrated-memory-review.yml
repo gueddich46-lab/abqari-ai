@@ -3,6 +3,8 @@ on:
   push:
     branches: [abqari-v2-avatar]
     paths:
+      - 'backend/general-answer.js'
+      - 'backend/general-answer.test.mjs'
       - 'backend/context-guard.js'
       - 'backend/context-guard.test.mjs'
       - 'backend/memory-planner.js'
@@ -22,6 +24,7 @@ jobs:
       - run: node backend/manual-audio.test.mjs
       - run: node backend/memory-planner.test.mjs
       - run: node backend/context-guard.test.mjs
+      - run: node backend/general-answer.test.mjs
       - run: node --check backend/https-preview-router.js
       - run: python3 backend/build-quran-review.py
       - run: python3 backend/build-https-preview.py
