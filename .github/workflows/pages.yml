@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 01b0f455c149cec8e1acd0d99f695c099a60d191
+          ref: 02edb04fad7d0ee6351383504f9e4f0770f207cb
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -36,6 +36,7 @@ jobs:
           node _preview-build/backend/memory-planner.test.mjs
           node _preview-build/backend/context-guard.test.mjs
           node _preview-build/backend/general-answer.test.mjs
+          node _preview-build/backend/ai-memory-rag.test.mjs
           cd _preview-build
           python3 backend/import-tafsir-review.py
           node backend/tafsir-memory.test.mjs
@@ -76,14 +77,34 @@ jobs:
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page+'?v=404',timeout=20) as r:
+                  with urllib.request.urlopen(page+'?v=405&ai-memory=1',timeout=20) as r:
                       body=r.read(25_000_000)
                       assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
                       assert hashlib.sha256(body).hexdigest()==expected
                       assert b'SURAH_TOPIC_INDEX' in body
+                      assert b'privateRagFetch' in body
+                      assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
                   break
               except Exception:
                   if attempt==7:raise
                   time.sleep(4)
+          PY
+
+      - name: Check private memory server configuration (no secrets or model calls)
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          endpoint='https://abqari-memory-review.gueddich46.workers.dev'
+          with urllib.request.urlopen(endpoint+'/health',timeout=20) as r:
+              info=json.load(r)
+          assert info.get('service')=='abqari-memory-review'
+          assert info.get('configured') is True, 'Private memory server not configured'
+          req=urllib.request.Request(endpoint+'/memory-rag',data=b'{}',headers={'Content-Type':'application/json','Origin':'https://gueddich46-lab.github.io'},method='POST')
+          try:
+              urllib.request.urlopen(req,timeout=20)
+              raise AssertionError('Private endpoint accepted unauthenticated request')
+          except urllib.error.HTTPError as e:
+              assert e.code==401,e.code
+          print('RAG_HEALTH_OK: configuration present; unauthorized requests rejected. Authenticated model not tested.')
           PY
