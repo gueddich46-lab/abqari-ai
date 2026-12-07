@@ -12,14 +12,17 @@ window.ABQARI_LOCAL_HADITH=Object.freeze({search,display,normalize:norm});
 })();
 (()=>{'use strict';
 const quran=window.ABQARI_LOCAL_QURAN,hadith=window.ABQARI_LOCAL_HADITH;
+const tafsir=typeof mountTafsir==='function'?mountTafsir(quran.facts,hadith.normalize):null;
 const note=document.querySelector('.religious-notice');
 note.textContent='نسخة اختبار عبر HTTPS • القرآن والأحاديث من الذاكرة المحلية. المحتوى الديني للمراجعة ولم يعتمد للنشر النهائي.';
+if(tafsir)note.textContent='نسخة مراجعة • القرآن والأحاديث والتفسير الميسر من الذاكرة المحلية، لم تعتمد علميًا للنشر النهائي.';
 note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4px 2px;margin:4px 0';
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null;
 function classify(value){
  if(!quran||!hadith)return {type:'hold'};
+ const interpretation=tafsir?.resolve(value,lastSurah);if(interpretation)return interpretation;
  const fact=quran.facts.resolve(value,lastSurah);if(fact)return {type:'fact',fact};
  const exact=quran.resolve(value);if(exact)return {type:'quran',...exact};
  const n=hadith.normalize(value);
@@ -49,5 +52,6 @@ if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
  catch(err){console.warn('Memory planner unavailable');}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
+if(tafsir&&['tafsir','surah-info','tafsir-clarify'].includes(r.type)){if(r.s)lastSurah=r.s;tafsir.display(r,value);return}
 if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;hadith.display(r.query,value);return}hold(value)},true);
 })();
