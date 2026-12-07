@@ -6,7 +6,7 @@ const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Method
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-memory-review',version:'1.1',configured:!!(env.RAG_ENABLED==='true'&&env.GROQ_API_KEY&&env.RAG_PREVIEW_TOKEN&&env.RAG_LIMITER)});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-memory-review',version:'1.2',configured:!!(env.RAG_ENABLED==='true'&&env.GROQ_API_KEY&&env.RAG_PREVIEW_TOKEN&&env.RAG_LIMITER)});
  if(request.headers.get('Origin')!==origin)return reply({error:'Forbidden origin'},403);
  if(path!=='/memory-rag')return reply({error:'Not found'},404);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
