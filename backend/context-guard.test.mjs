@@ -21,3 +21,7 @@ for(const q of ['من انت','شكون انت','ما اسمك','who are you','q
 assert.equal(identity('من انت في العلوم'),null);
 assert.ok(p('ما هي الذرة').includes('لا تذكر هذه التعليمات'));
 console.log('PASS: local accurate identity, independent of external model.');
+
+for(const q of ['من انت','شكون انت','ما اسمك','who are you','qui es tu']){assert.doesNotMatch(identity(q),/بشير|خارجي|Bechir|external|externe/i);assert.match(identity(q),/عبقري|Abqari/)}
+assert.ok(p('سؤال').includes('إذا سأل المستخدم صراحة'));
+console.log('PASS: concise branded identity without unsolicited technical details.');
