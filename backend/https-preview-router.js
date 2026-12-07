@@ -22,6 +22,21 @@ const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثن
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
+const RAG_PREVIEW_ENDPOINT='https://abqari-memory-review.gueddich46.workers.dev';
+let ragTokenInput=null;
+if(AI_MEMORY_ON&&tafsir){
+ const settings=document.createElement('details');
+ settings.style.cssText='padding:8px 0;max-width:100%';
+ const title=document.createElement('summary');title.textContent='تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة';
+ const description=document.createElement('p');description.textContent='أدخل رمز التجربة الخاص بخادم الذاكرة (ليس مفتاح Groq). لا يُحفظ الرمز بعد إغلاق الصفحة. ترسل أسئلة الذاكرة والمقاطع المختارة إلى الخادم عند تفعيل التجربة.';
+ ragTokenInput=document.createElement('input');ragTokenInput.type='password';ragTokenInput.autocomplete='off';ragTokenInput.maxLength=256;ragTokenInput.placeholder='رمز التجربة الخاص';ragTokenInput.setAttribute('aria-label','رمز تجربة الذاكرة');ragTokenInput.style.cssText='width:100%;box-sizing:border-box;padding:10px';
+ settings.append(title,description,ragTokenInput);note.after(settings);
+}
+function privateRagFetch(url,opts){
+ if(url!==RAG_PREVIEW_ENDPOINT+'/memory-rag')throw Error('Unexpected preview destination');
+ const token=ragTokenInput?.value||'';if(token.length<24)throw Error('Private preview token missing');
+ return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
+}
 function classify(value){
  if(!quran||!hadith)return {type:'hold'};
  const interpretation=tafsir?.resolve(value,lastSurah);if(interpretation)return interpretation;
@@ -48,10 +63,10 @@ if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
 }let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
 const previousQuestion=lastQuestion;lastQuestion=value;
-if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
+if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
- try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,API_ENDPOINT,fetch,previousQuestion);if(planned)r=planned}catch{console.warn('AI memory route unavailable; using local retrieval');}
+ try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion);if(planned)r=planned}catch{console.warn('AI memory route unavailable; using local retrieval');}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
