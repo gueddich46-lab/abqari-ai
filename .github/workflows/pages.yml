@@ -15,7 +15,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout original site
         uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: ecbd091d47a79869051b50147d7d4e216e4c58cd
+          ref: f0d5643e528d3e29ca594cce95223fdb51e96d2e
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -44,24 +44,32 @@ jobs:
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
           python3 _preview-build/backend/build-tafsir-preview.py
-      - name: Persist independent 4.0 review page
+      - name: Browser regression and explanation review before publishing
+        working-directory: _preview-build
         run: |
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-4-0-tafsir-review.html
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node backend/browser-live-review.mjs --tafsir --local-only
+          node backend/browser-live-review.mjs --tafsir --explain-review
+      - name: Persist separate explanatory review page
+        run: |
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-4-0-rag-answer-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-4-0-tafsir-review.html
+          git add -- abqari-4-0-rag-answer-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist standalone Abqari 4.0 tafsir review"
+            git commit -m "Persist separate Abqari cited-answer review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
-          echo "Original index unchanged"
+          cmp abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
+          echo "Original index and successful evidence preview unchanged"
       - name: Upload website
         uses: actions/upload-pages-artifact@v4
         with:
@@ -73,11 +81,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-tafsir-review.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-rag-answer-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page+'?v=406&ai-memory=1',timeout=20) as r:
+                  with urllib.request.urlopen(page+'?v=407&ai-memory=1&ai-answer=1',timeout=20) as r:
                       body=r.read(25_000_000)
                       assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
                       assert hashlib.sha256(body).hexdigest()==expected
@@ -85,6 +93,8 @@ jobs:
                       assert b'privateRagFetch' in body
                       assert b'PASS_DIAGNOSTICS' not in body
                       assert b'function ragErrorMessage' in body
+                      assert b'function validateRagExplanation' in body
+                      assert b'AI_ANSWER_ON' in body
                       assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
                   break
