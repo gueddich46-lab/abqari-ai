@@ -22,6 +22,7 @@ const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثن
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
+const AI_ANSWER_ON=new URLSearchParams(location.search).get('ai-answer')==='1';
 const RAG_PREVIEW_ENDPOINT='https://abqari-memory-review.gueddich46.workers.dev';
 let ragTokenInput=null,ragStatus=null,ragCheck=null,ragChecking=false;
 function setRagStatus(message){if(ragStatus)ragStatus.textContent=message}
@@ -38,7 +39,7 @@ function ragErrorMessage(e){
  return 'تعذر الاتصال أو انتهت مهلة الطلب. تحقق من الإنترنت.';
 }
 function ragReport(stage){
- const messages={'plan-ok':'نجح فهم السؤال بالنموذج. جارٍ البحث…','candidates-ok':'وُجدت أدلة. جارٍ اختيار المناسب…','selection-ok':'نجح فهم السؤال واختيار الأدلة بالذكاء الاصطناعي.','invalid-plan':'خطة النموذج غير صالحة.','clarify':'لم يحدد النموذج المقصود بدقة.','no-candidates':'فهم النموذج السؤال لكن لم يسترجع البحث أدلة مناسبة.','invalid-selection':'اختيار النموذج للمراجع غير صالح.','no-selection':'لم يجد النموذج أدلة كافية بين نتائج البحث.'};
+ const messages={'plan-ok':'نجح فهم السؤال بالنموذج. جارٍ البحث…','candidates-ok':'وُجدت أدلة. جارٍ اختيار المناسب…','selection-ok':'نجح فهم السؤال واختيار الأدلة بالذكاء الاصطناعي.','explain-start':'جارٍ صياغة شرح موجز من الأدلة…','explain-ok':'نجح الشرح المرتبط بالمصادر.','explain-fallback':'تعذر الشرح؛ تم الحفاظ على الأدلة الأصلية.','invalid-plan':'خطة النموذج غير صالحة.','clarify':'لم يحدد النموذج المقصود بدقة.','no-candidates':'فهم النموذج السؤال لكن لم يسترجع البحث أدلة مناسبة.','invalid-selection':'اختيار النموذج للمراجع غير صالح.','no-selection':'لم يجد النموذج أدلة كافية بين نتائج البحث.'};
  if(messages[stage])setRagStatus(messages[stage]);
 }
 if(AI_MEMORY_ON&&tafsir){
@@ -53,8 +54,8 @@ if(AI_MEMORY_ON&&tafsir){
   if(busy||ragChecking)return;
   if(ragTokenInput.value.trim().length<24){setRagStatus('أدخل رمز الحماية الصحيح (24 حرفًا على الأقل).');return}
   ragChecking=true;ragCheck.disabled=true;send.disabled=true;setRagStatus('جارٍ اختبار فهم السؤال واختيار الأدلة…');
-  try{const result=await requestRagEvidence('ماذا يعلمنا القرآن عن التعامل مع مصاعب الحياة؟',null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',ragReport);
-   if(result?.type==='rag-evidence')setRagStatus('نجح الاختبار الحقيقي: فهم السؤال واختيار '+result.found.results.length+' من الأدلة.');
+  try{const result=await requestRagEvidence('ماذا يعلمنا القرآن عن التعامل مع مصاعب الحياة؟',null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',ragReport,AI_ANSWER_ON);
+   if(result?.type==='rag-evidence')setRagStatus('نجح الاختبار الحقيقي: فهم السؤال واختيار '+result.found.results.length+' من الأدلة.'+(AI_ANSWER_ON?(result.found.explanation?' ونجحت صياغة الشرح المرتبط بالمصادر.':' تعذر الشرح الإضافي؛ الأدلة متاحة.') : ''));
    else if(result)setRagStatus('اتصل النموذج لكن اختار نوع استرجاع مختلفًا. لم ينجح اختبار الأدلة.');
   }catch(e){setRagStatus(ragErrorMessage(e))}
   finally{ragChecking=false;ragCheck.disabled=false;send.disabled=false}
@@ -95,7 +96,7 @@ const previousQuestion=lastQuestion;lastQuestion=value;
 if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
- try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
+ try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport,AI_ANSWER_ON);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
