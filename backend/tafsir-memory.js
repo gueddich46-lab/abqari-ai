@@ -33,7 +33,7 @@ function createEvidenceIndex(verses,commentary,hadith,facts,normalize){
   let scope=null;for(let i=0;i<raw.length;i++)if(['سوره','السوره'].includes(raw[i])){for(let size=3;size>=1;size--){const s=facts.surah(raw.slice(i+1,i+1+size).join(' '));if(s){scope=s;break}}}
   if(!scope&&last&&/(?:هذه السوره|هذي السوره|فيها|منها)/.test(n))scope=facts.surah(last);
   let terms=[...new Set(words(n).filter(w=>!ignored.has(w)))];
-  if(verseRank||surahRank){
+  if((verseRank||surahRank)&&!scope&&terms.every(w=>w===token('اهم'))){
    // A comparative claim requires explicit source evidence, not a popularity ranking.
    const evidence=docs.filter(d=>d.kind==='hadith'&&(!scope)&&(
     verseRank&&[65059,100079].includes(Number(d.row.id))||
@@ -42,6 +42,7 @@ function createEvidenceIndex(verses,commentary,hadith,facts,normalize){
    // If the required source is missing, no unsupported superiority claim.
    return {mode:'unverified-merit',results:[]};
   }
+  if(ranking)terms=terms.filter(w=>w!==token('اهم'));
   if(!terms.length)return {results:[]};
   const scores=new Map();
   for(const w of terms){const hits=postings.get(w)||[];const idf=Math.log(1+docs.length/(1+hits.length));for(const [id,weight] of hits){const d=docs[id];if(scope&&(d.kind!=='tafsir'||d.s!==scope))continue;if(hadithScope&&!quranScope&&d.kind!=='hadith')continue;if(quranScope&&!hadithScope&&d.kind!=='tafsir')continue;const v=scores.get(id)||{id,score:0,hits:0};v.score+=idf*weight;v.hits++;scores.set(id,v)}}
@@ -124,7 +125,7 @@ function mountTafsir(facts,normalize){
   else add('strong','مواد مرتبطة بسؤالك من الذاكرة المحلية');
   add('p',found.mode==='reported-merit'?'ورد بيان فضلها في الحديث أدناه. لا يعني ذلك أن بقية الآيات غير مهمة، ولا نرتب جميع الآيات دون دليل.':'هذه نتائج استرجاع من المصادر، وليست حكمًا شرعيًا أو إجابة مؤكدة على كل تفاصيل السؤال.');
   for(const d of found.results){const section=document.createElement('section');section.style.cssText='border-top:1px solid #9486dd55;padding:10px 0;margin:8px 0';box.append(section);
-   if(d.kind==='tafsir'){add('strong','سورة '+facts.name(d.s)+' — الآية '+d.a,section);const p=add('p',d.verse,section);p.style.cssText='font-family:HafsReview!important;font-size:28px;line-height:2.2;white-space:pre-wrap';document.fonts.load('28px HafsReview').then(v=>{if(!v.length)p.remove()}).catch(()=>p.remove());add('strong','التفسير الميسر',section);add('p',d.row.translation,section);if(d.row.footnotes)add('p',d.row.footnotes,section);const a=add('a','المصدر: التفسير الميسر '+d.s+':'+d.a,section);a.href=memory.source+d.s;a.target='_blank';a.rel='noopener noreferrer'}
+   if(d.kind==='tafsir'){add('strong','سورة '+facts.name(d.s)+' — الآية '+d.a,section);const p=add('p',d.verse,section);p.style.cssText='font-family:HafsReview!important;font-size:28px;line-height:2.2;white-space:pre-wrap';p.hidden=true;p.style.display='none';document.fonts.load('28px HafsReview').then(v=>{if(v.length&&v.every(f=>f.status==='loaded')){p.hidden=false;p.style.display=''}else p.remove()}).catch(()=>p.remove());add('strong','التفسير الميسر',section);add('p',d.row.translation,section);if(d.row.footnotes)add('p',d.row.footnotes,section);const a=add('a','المصدر: التفسير الميسر '+d.s+':'+d.a,section);a.href=memory.source+d.s;a.target='_blank';a.rel='noopener noreferrer'}
    else{add('strong',d.row.title,section);add('p',d.row.hadeeth,section);add('p',d.row.grade+' — '+d.row.attribution,section);add('p',d.row.explanation,section);add('p',d.row.reference,section);const a=add('a','المصدر: موسوعة الأحاديث النبوية',section);a.href='https://hadeethenc.com/ar/browse/hadith/'+d.row.id;a.target='_blank';a.rel='noopener noreferrer'}
   }
   add('p','المصادر مسترجعة حرفيًا من الذاكرة، والمحتوى الديني لا يزال للمراجعة العلمية.');box.scrollIntoView({block:'start'});
