@@ -23,18 +23,47 @@ let lastLocal=false,lastSurah=null,lastQuestion='';
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
 const RAG_PREVIEW_ENDPOINT='https://abqari-memory-review.gueddich46.workers.dev';
-let ragTokenInput=null;
+let ragTokenInput=null,ragStatus=null,ragCheck=null,ragChecking=false;
+function setRagStatus(message){if(ragStatus)ragStatus.textContent=message}
+function ragErrorMessage(e){
+ const stage=e.ragStage==='select'?'اختيار الأدلة':'فهم السؤال';
+ const code=e.ragStatus,detail=e.ragCode;
+ if(code===401)return 'رفض الخادم رمز الحماية (401). تحقق من الرمز دون مشاركته.';
+ if(code===403)return 'رفض الاتصال بالخادم (403).';
+ if(code===429)return 'بلغت الخدمة حد الطلبات مؤقتًا (429).';
+ if(code===503)return 'إعدادات الخادم أو رمز الحماية غير مكتملة (503).';
+ if(detail==='Invalid model output')return 'وصل رد من النموذج لكن صيغته غير صالحة — '+stage+' (502).';
+ if(detail==='RAG model unavailable')return 'تعذر الوصول إلى نموذج الذكاء الاصطناعي — '+stage+' (502).';
+ if(code)return 'تعذر '+stage+' — HTTP '+code+'.';
+ return 'تعذر الاتصال أو انتهت مهلة الطلب. تحقق من الإنترنت.';
+}
+function ragReport(stage){
+ const messages={'plan-ok':'نجح فهم السؤال بالنموذج. جارٍ البحث…','candidates-ok':'وُجدت أدلة. جارٍ اختيار المناسب…','selection-ok':'نجح فهم السؤال واختيار الأدلة بالذكاء الاصطناعي.','invalid-plan':'خطة النموذج غير صالحة.','clarify':'لم يحدد النموذج المقصود بدقة.','no-candidates':'فهم النموذج السؤال لكن لم يسترجع البحث أدلة مناسبة.','invalid-selection':'اختيار النموذج للمراجع غير صالح.','no-selection':'لم يجد النموذج أدلة كافية بين نتائج البحث.'};
+ if(messages[stage])setRagStatus(messages[stage]);
+}
 if(AI_MEMORY_ON&&tafsir){
  const settings=document.createElement('details');
  settings.style.cssText='padding:8px 0;max-width:100%';
  const title=document.createElement('summary');title.textContent='تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة';
  const description=document.createElement('p');description.textContent='أدخل رمز التجربة الخاص بخادم الذاكرة (ليس مفتاح Groq). لا يُحفظ الرمز بعد إغلاق الصفحة. ترسل أسئلة الذاكرة والمقاطع المختارة إلى الخادم عند تفعيل التجربة.';
  ragTokenInput=document.createElement('input');ragTokenInput.type='password';ragTokenInput.autocomplete='off';ragTokenInput.maxLength=256;ragTokenInput.placeholder='رمز التجربة الخاص';ragTokenInput.setAttribute('aria-label','رمز تجربة الذاكرة');ragTokenInput.style.cssText='width:100%;box-sizing:border-box;padding:10px';
- settings.append(title,description,ragTokenInput);note.after(settings);
+ ragCheck=document.createElement('button');ragCheck.type='button';ragCheck.className='reply-listen';ragCheck.textContent='اختبار الاتصال بالذكاء الاصطناعي';
+ ragStatus=document.createElement('p');ragStatus.setAttribute('role','status');ragStatus.style.cssText='font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere';ragStatus.textContent='لم يتم اختبار الاتصال بعد.';
+ ragCheck.onclick=async()=>{
+  if(busy||ragChecking)return;
+  if(ragTokenInput.value.trim().length<24){setRagStatus('أدخل رمز الحماية الصحيح (24 حرفًا على الأقل).');return}
+  ragChecking=true;ragCheck.disabled=true;send.disabled=true;setRagStatus('جارٍ اختبار فهم السؤال واختيار الأدلة…');
+  try{const result=await requestRagEvidence('ماذا يعلمنا القرآن عن التعامل مع مصاعب الحياة؟',null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',ragReport);
+   if(result?.type==='rag-evidence')setRagStatus('نجح الاختبار الحقيقي: فهم السؤال واختيار '+result.found.results.length+' من الأدلة.');
+   else if(result)setRagStatus('اتصل النموذج لكن اختار نوع استرجاع مختلفًا. لم ينجح اختبار الأدلة.');
+  }catch(e){setRagStatus(ragErrorMessage(e))}
+  finally{ragChecking=false;ragCheck.disabled=false;send.disabled=false}
+ };
+ settings.append(title,description,ragTokenInput,ragCheck,ragStatus);note.after(settings);
 }
 function privateRagFetch(url,opts){
  if(url!==RAG_PREVIEW_ENDPOINT+'/memory-rag')throw Error('Unexpected preview destination');
- const token=ragTokenInput?.value||'';if(token.length<24)throw Error('Private preview token missing');
+ const token=ragTokenInput?.value.trim()||'';if(token.length<24)throw Error('Private preview token missing');
  return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
 }
 function classify(value){
@@ -55,7 +84,7 @@ function classify(value){
 }
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';if(f.ambiguous)answer+=' هل تريد عدد الآيات، أم عرض آيات من سورة معينة؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
 function hold(value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble('لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
-form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy)return;
+form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const identity=identityAnswer(hadith.normalize(value));
 if(identity){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble(identity,'assistant');attachReadButton(box,identity);box.scrollIntoView({block:'start'});return}
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
@@ -63,10 +92,10 @@ if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
 }let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
 const previousQuestion=lastQuestion;lastQuestion=value;
-if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
+if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
- try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion);if(planned)r=planned}catch{console.warn('AI memory route unavailable; using local retrieval');}
+ try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
