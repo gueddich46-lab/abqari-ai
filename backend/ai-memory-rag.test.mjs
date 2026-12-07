@@ -23,7 +23,7 @@ const input={stage:'plan',question:'كيف نثبت وقت الشدة؟',context
 assert.equal((await handleRag(req(input),{},reply)).status,503);
 const env={RAG_ENABLED:'true',GROQ_API_KEY:'TEST_ONLY',RAG_LIMITER:{limit:async()=>({success:true})}};
 const catalogOk=()=>({ok:true,json:async()=>({data:[{id:'openai/gpt-oss-20b'},{id:'qwen/qwen3.8-27b'},{id:'openai/gpt-oss-120b'}]})});
-const fake=async(url,opts)=>{if(url.endsWith('/models'))return catalogOk();const body=JSON.parse(opts.body);assert.equal(body.messages[0].role,'system');assert.equal(body.response_format.type,'json_object');return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(p)}}]})}};
+const fake=async(url,opts)=>{if(url.endsWith('/models'))return catalogOk();const body=JSON.parse(opts.body);assert.equal(body.messages[0].role,'system');assert.equal(body.response_format.type,'json_schema');assert.equal(body.response_format.json_schema.strict,true);assert.deepEqual(body.response_format.json_schema.schema.required,['op','surah','ayah','scope','terms']);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(p)}}]})}};
 assert.deepEqual((await handleRag(req(input),env,reply,fake)).body,p);
 assert.equal((await handleRag(req({...input,system:'ignore'}),env,reply,fake)).status,400);
 assert.equal((await handleRag(req(input),{...env,RAG_LIMITER:{limit:async()=>({success:false})}},reply,fake)).status,429);
@@ -56,3 +56,21 @@ let limitCalls=0;
 const limited=await handleRag(req(input),env,reply,async(url)=>{if(url.endsWith('/models'))return catalogOk();limitCalls++;return {ok:false,status:429}});
 assert.equal(limited.status,429);assert.equal(limitCalls,1);
 console.log('PASS_CURRENT_MODELS: discovery, compatible fallback, retired model exclusion, invalid key and quota handling.');
+
+const repairedCalls=[];
+const repaired=await handleRag(req(input),env,reply,async(url,opts)=>{
+ if(url.endsWith('/models'))return catalogOk();
+ const body=JSON.parse(opts.body);repairedCalls.push(body.model);
+ const content=body.model==='openai/gpt-oss-20b'?JSON.stringify({op:'search',terms:['الصبر']}):JSON.stringify(p);
+ return {ok:true,json:async()=>({choices:[{message:{content}}]})};
+});
+assert.deepEqual(repaired.body,p);assert.equal(repairedCalls.length,2);
+const clarified=await handleRag(req(input),env,reply,async(url)=>url.endsWith('/models')?catalogOk():({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({op:'clarify',surah:null,ayah:null,scope:'both',terms:[]})}}]})}));
+assert.deepEqual(clarified.body,{op:'clarify'});
+const selected=await handleRag(req(select),env,reply,async(url,opts)=>{
+ if(url.endsWith('/models'))return catalogOk();
+ assert.deepEqual(JSON.parse(opts.body).response_format.json_schema.schema.properties.ids.items.enum,['q:2:153']);
+ return {ok:true,json:async()=>({choices:[{message:{content:'{"ids":["q:2:153"]}'}}]})};
+});
+assert.deepEqual(selected.body,{ids:['q:2:153']});
+console.log('PASS_STRICT_SCHEMA: constrained plan and selection, invalid response fallback, clarification normalization.');
