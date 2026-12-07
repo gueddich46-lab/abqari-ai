@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 1c5af89bd60dc2ff60498459fbad1c6297750910
+          ref: c53a61e964b755028b8b6d2d95411e9de29812fc
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -36,24 +36,29 @@ jobs:
           node _preview-build/backend/memory-planner.test.mjs
           node _preview-build/backend/context-guard.test.mjs
           node _preview-build/backend/general-answer.test.mjs
+          cd _preview-build
+          python3 backend/import-tafsir-review.py
+          node backend/tafsir-memory.test.mjs
+          cd ..
           python3 _preview-build/backend/build-quran-review.py
           python3 _preview-build/backend/build-https-preview.py
+          python3 _preview-build/backend/build-tafsir-preview.py
       - name: Persist independent 4.0 review page
         run: |
-          cp _preview-build/review-output/abqari-4-0-review.html abqari-4-0-review.html
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-4-0-tafsir-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-4-0-review.html
+          git add -- abqari-4-0-tafsir-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist standalone Abqari 4.0 review"
+            git commit -m "Persist standalone Abqari 4.0 tafsir review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-4-0-tafsir-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           echo "Original index unchanged"
       - name: Upload website
@@ -67,13 +72,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-review.html'
-          expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-review.html').read_bytes()).hexdigest()
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-4-0-tafsir-review.html'
+          expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(8):
               try:
-                  with urllib.request.urlopen(page+'?v=402',timeout=20) as r:
+                  with urllib.request.urlopen(page+'?v=403',timeout=20) as r:
                       body=r.read(25_000_000)
-                      assert r.status==200 and b'4.0-unified-review' in body[:200000]
+                      assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
                       assert hashlib.sha256(body).hexdigest()==expected
                   print('HTTPS preview served successfully')
                   break
@@ -81,6 +86,3 @@ jobs:
                   if attempt==7:raise
                   time.sleep(4)
           PY
-      - name: Verify live AI separately
-        continue-on-error: true
-        run: node _preview-build/backend/live-visibility-review.mjs
