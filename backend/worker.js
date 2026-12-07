@@ -1,4 +1,5 @@
 import {handleRag} from './ai-memory-rag-worker.js';
+import {handleSemanticIntent} from './semantic-intent-worker.js';
 // Abqari AI — Cloudflare Worker proxy for Groq. Keep GROQ_API_KEY as a secret.
 // Redeploy the Groq proxy from GitHub to synchronize Cloudflare with the current source.
 const ORIGIN='https://gueddich46-lab.github.io';
@@ -15,6 +16,7 @@ export default {async fetch(request,env){
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
   if(request.method!=='POST')return reply({error:'Method not allowed'},405);
   if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
+  if(new URL(request.url).pathname==='/intent')return handleSemanticIntent(request,env,reply);
   if(new URL(request.url).pathname==='/memory-rag')return handleRag(request,env,reply);
   if(Number(request.headers.get('content-length')||0)>12000)return reply({error:'Message too large'},413);
   if(!env.GROQ_API_KEY)return reply({error:'مفتاح Groq غير مضبوط في Cloudflare.'},503);
