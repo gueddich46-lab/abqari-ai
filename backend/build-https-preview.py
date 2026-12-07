@@ -84,6 +84,13 @@ html=html.replace('const history=[];', (root/'backend/general-answer.js').read_t
 replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:prepareGeneralMessage(value),history:generalHistory(history)}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');if(religiousContent(data.reply)){waiting.textContent=RELIGIOUS_HOLD;return}","const data=await requestGeneralAnswer(value,history,API_ENDPOINT);if(data.status!=='ok'){waiting.textContent=GENERAL_UNVERIFIED;return}")
 replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:instruction+'\\\\n\\\\n'+value,history:[]}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');out.textContent=religiousContent(data.reply)?RELIGIOUS_HOLD:data.reply","const data=await requestGeneralAnswer(instruction+'\\n\\n'+value,[],API_ENDPOINT);out.textContent=data.status==='ok'?data.reply:GENERAL_UNVERIFIED")
 
+# Keep the online service's input budget visible; no private data should be sent unknowingly.
+replace_once('تعمل المحادثة عبر خادم آمن. قد تخضع الخدمة لحدود الاستخدام المجانية.','تُرسل الأسئلة العامة وسياق المحادثة إلى خدمة ذكاء اصطناعي خارجية. لا تُدخل كلمات مرور أو بيانات شخصية حساسة. قد تتوقف الخدمة مؤقتًا عند بلوغ حد الاستخدام.')
+assert html.count('maxlength="5000"')==3
+html=html.replace('maxlength="5000"','maxlength="1000"')
+html=html.replace('placeholder="اكتب النص الذي تريد ترجمته..."','placeholder="اكتب النص الذي تريد ترجمته (حتى 1000 حرف)... "')
+html=html.replace('placeholder="اكتب سؤالك أو الدرس أو التمرين هنا..."','placeholder="اكتب الدرس أو التمرين (حتى 1000 حرف)... "')
+html=html.replace('placeholder="اكتب نصك أو صف ما تريد كتابته..."','placeholder="اكتب نصك (حتى 1000 حرف)... "')
 assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
 
 html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="4.0-unified-review">',1)
