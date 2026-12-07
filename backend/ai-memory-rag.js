@@ -1,0 +1,47 @@
+// AI-assisted retrieval review. No arbitrary generated religious text reaches the UI.
+// Client and server share validation; the model is a planner and evidence selector.
+const RAG_OPS=new Set(['search','summary','verse','chapter','count','order','merit','clarify']);
+function parseRagJson(raw){if(typeof raw!=='string'||raw.length>3500)return null;try{const p=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,''));return p&&typeof p==='object'&&!Array.isArray(p)?p:null}catch{return null}}
+function validateRagPlan(p,facts){
+ if(!p||!RAG_OPS.has(p.op)||Object.keys(p).some(k=>!['op','surah','ayah','scope','terms'].includes(k)))return null;
+ if(p.op==='clarify')return Object.keys(p).length===1?{op:'clarify'}:null;
+ if(!['quran','hadith','both'].includes(p.scope))return null;
+ if(p.surah!==null&&(!Number.isInteger(p.surah)||p.surah<1||p.surah>114))return null;
+ if(p.ayah!==null&&(!p.surah||!Number.isInteger(p.ayah)||p.ayah<1||p.ayah>286||facts&&p.ayah>facts.verseCount(p.surah)))return null;
+ if(!Array.isArray(p.terms)||p.terms.length>5||p.terms.some(t=>typeof t!=='string'||!t.trim()||t.length>80))return null;
+ if(['summary','verse','chapter','count','order'].includes(p.op)&&(!p.surah||p.scope==='hadith'))return null;
+ if(p.op==='verse'&&!p.ayah||p.op!=='verse'&&p.ayah!==null)return null;
+ if(['search','merit'].includes(p.op)&&!p.terms.length)return null;
+ return {op:p.op,surah:p.surah,ayah:p.ayah,scope:p.scope,terms:p.terms.map(t=>t.trim())};
+}
+function validateRagSelection(p,ids){
+ if(!p||Object.keys(p).some(k=>k!=='ids')||!Array.isArray(p.ids)||p.ids.length>5||p.ids.some(id=>typeof id!=='string'||!ids.includes(id))||new Set(p.ids).size!==p.ids.length)return null;
+ return p.ids;
+}
+async function ragCall(endpoint,body,fetcher=fetch){
+ const raw=JSON.stringify(body);if(new TextEncoder().encode(raw).length>11500)throw Error('RAG request exceeds limit');
+ const res=await fetcher(endpoint.replace(/\/$/,'')+'/memory-rag',{method:'POST',headers:{'Content-Type':'application/json'},body:raw,signal:AbortSignal.timeout(25000)});
+ if(!res.ok)throw Error('RAG unavailable ('+res.status+')');
+ return res.json();
+}
+function evidenceId(d){return d.kind==='tafsir'?'q:'+d.s+':'+d.a:'h:'+d.row.id}
+async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fetcher=fetch,previous=''){
+ if(typeof question!=='string'||!question.trim()||question.length>800)return null;
+ const p=validateRagPlan(await ragCall(endpoint,{stage:'plan',question,context:Number.isInteger(lastSurah)?lastSurah:null,previous:String(previous||'').slice(0,800)},fetcher),facts);
+ if(!p||p.op==='clarify')return null;
+ if(p.op==='count'||p.op==='order')return {type:'fact',fact:facts.fact(p.op,p.surah)};
+ if(p.op==='chapter'||p.op==='verse')return {type:'quran',s:p.surah,a:p.ayah};
+ if(p.op==='summary')return {type:'surah-topics',s:p.surah,a:null};
+ const candidates=new Map();
+ // Retrieve using multiple model-proposed search expressions, not a predefined question list.
+ for(const term of p.terms){
+  const query=(p.surah?'سورة '+facts.name(p.surah)+' ':p.scope==='quran'?'القرآن ':p.scope==='hadith'?'حديث ':'')+term;
+  for(const d of evidence.search(query,p.surah||lastSurah).results){if(p.surah&&(d.kind!=='tafsir'||d.s!==p.surah))continue;if(p.scope==='quran'&&d.kind!=='tafsir'||p.scope==='hadith'&&d.kind!=='hadith')continue;candidates.set(evidenceId(d),d)}
+ }
+ if(!candidates.size)return null;
+ const list=[...candidates.entries()].slice(0,10);
+ const snippets=list.map(([id,d])=>({id,text:(d.kind==='tafsir'?d.row.translation:d.row.title+' '+d.row.hadeeth+' '+d.row.explanation).slice(0,280)}));
+ const chosen=validateRagSelection(await ragCall(endpoint,{stage:'select',question,candidates:snippets},fetcher),list.map(([id])=>id));
+ if(!chosen?.length)return null;
+ return {type:'rag-evidence',found:{mode:'ai-selected',results:chosen.map(id=>candidates.get(id))}};
+}
