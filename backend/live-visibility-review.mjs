@@ -1,17 +1,33 @@
 import fs from 'node:fs';
-const guard=fs.readFileSync(new URL('./context-guard.js',import.meta.url),'utf8');
-const {religiousContent,prepareGeneralMessage}=new Function(guard+'\nreturn {religiousContent,prepareGeneralMessage}')();
-const cases=['من انت','ما هي الذرة','لا انا اسال على الذره في العلوم','كيف يعمل الحاسوب','ما عاصمة تونس','كم حاصل جمع 7 و5'];
-let failed=0;
-for(const q of cases){
+const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
+const {requestGeneralAnswer,identityAnswer,religiousContent}=new Function(read('./context-guard.js')+'\n'+read('./general-answer.js')+'\nreturn {requestGeneralAnswer,identityAnswer,religiousContent}')();
+const cases=[
+ ['ما هي الذرة',/نواة|إلكترون|الكترون/],
+ ['كم حاصل جمع 7 و5',/(?<!\d)(12|١٢)(?!\d)/],
+ ['ما عاصمة تونس',/تونس/],
+ ['كيف يعمل الحاسوب',/معالج|تعليمات|معالجة/],
+ ['ترجم hello إلى الفرنسية',/bonjour|salut/i],
+ ['كم عدد كواكب المجموعة الشمسية',/ثمان|8|٨/],
+ ['ما هي وظيفة القلب',/ضخ|الدم/],
+ ['ما معنى التبخر',/بخار|غاز/],
+ ['اكتب دالة Python لجمع عددين',/def|lambda/i],
+ ['ما الفرق بين RAM و SSD',/ذاكرة|تخزين/],
+ ['Explique la photosynthèse en français',/lumière|plante|chlorophylle/i],
+ ['ما هي عاصمة إيطاليا',/روما|Rome/i]
+];
+let failed=0,attempted=0;
+const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
+const fetcher=(url,opts)=>fetch(url,{...opts,headers:{...opts.headers,Origin:'https://gueddich46-lab.github.io','User-Agent':'Abqari-internal-review/4.0'}});
+const identity=identityAnswer('من انت');if(!identity||religiousContent(identity))throw Error('Identity failed');
+console.log('LOCAL_IDENTITY PASS');
+for(const [q,expected] of cases){
+ attempted++;
  try{
- const res=await fetch('https://abqari-ai-server.gueddich46.workers.dev',{method:'POST',headers:{Origin:'https://gueddich46-lab.github.io','Content-Type':'application/json','User-Agent':'Abqari-internal-review/4.0'},body:JSON.stringify({message:prepareGeneralMessage(q),history:[]}),signal:AbortSignal.timeout(35000)});
- if(!res.ok){console.log('HTTP',res.status);failed++;break}
- const reply=(await res.json()).reply;
- if(typeof reply!=='string'){failed++;continue}
- const blocked=religiousContent(reply);
- console.log(JSON.stringify({q,blocked,reply:reply.slice(0,900)}));
- if(blocked)failed++;
- }catch(e){console.log('NETWORK',e.name);failed++;break}
+  const result=await requestGeneralAnswer(q,[],endpoint,fetcher);
+  const ok=result.status==='ok'&&expected.test(result.reply);
+  console.log(JSON.stringify({q,status:result.status,ok,attempts:result.attempts}));
+  if(!ok)failed++;
+ }catch(e){console.log(JSON.stringify({q,error:e.message}));failed++;break}
 }
-if(failed)process.exitCode=1;
+console.log('VISIBILITY_SUMMARY',JSON.stringify({planned:cases.length,attempted,passed:attempted-failed,failed}));
+if(failed||attempted!==cases.length)process.exitCode=1;
