@@ -10,7 +10,7 @@ const url=origin+'/abqari-ai/internal-test.html';
 const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-const errors=[];const calls=[];let checked=0;
+const errors=[];const calls=[];let checked=0;const uiChecks=[];
 page.on('pageerror',e=>errors.push(e.message));
 await page.route(url,r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html}));
 await page.route(endpoint+'/**',async route=>{
@@ -82,6 +82,34 @@ try{
  }
 
  if(localOnly){
+  // Verify actual Quran font and verbatim first verse, not only numeric facts.
+  const source=await page.locator('#quran-review-data').textContent();
+  const verse=JSON.parse(source).verses.find(v=>v[0]===1&&v[1]===1)[2];
+  await page.locator('#prompt').fill('سورة الفاتحة الآية 1');
+  const beforeQuran=calls.length;
+  await page.locator('#form button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#messages .assistant:last-child')?.textContent.includes('جارٍ التحقق'));
+  const quranBox=page.locator('#messages .assistant').last();
+  assert.equal(await quranBox.locator('p').first().textContent(),verse);
+  assert.equal(calls.length,beforeQuran);
+  assert.equal(await quranBox.getByRole('button',{name:'استمع إلى هذه الإجابة'}).count(),0);
+  uiChecks.push('verbatim Quran and loaded font');
+  // Layout at representative phone/tablet dimensions, buttons and input limits.
+  for(const size of [{width:360,height:740},{width:390,height:844},{width:800,height:1280},{width:1280,height:800}]){
+   await page.setViewportSize(size);
+   await page.evaluate(()=>showView('chatbox'));
+   assert.ok(await page.locator('#prompt').isVisible());
+   assert.ok(await page.locator('#form button[type=submit]').isVisible());
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true,'horizontal overflow '+size.width);
+   for(const kind of ['translation','study','writing']){
+    await page.evaluate(id=>showView(id),kind);
+    assert.equal(await page.locator('#'+kind+'-text').getAttribute('maxlength'),'1000');
+    assert.ok(await page.locator('#'+kind+' .primary').isVisible());
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true,'tool overflow '+kind+' '+size.width);
+   }
+   uiChecks.push('layout '+size.width+'x'+size.height);
+  }
+  await page.evaluate(()=>showView('chatbox'));
   await page.locator('#prompt').fill('ما هي الذرة في العلوم');
   await page.locator('#form button[type=submit]').click();
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
@@ -89,7 +117,7 @@ try{
   assert.equal(calls.length,1);
   await ask('تفسير سورة الإخلاص',/التفسير الميسر/,true);
   assert.deepEqual(errors,[]);
-  console.log('LOCAL_UI_SUMMARY',JSON.stringify({checked,simulatedRateLimit:1,realRequests:0,errors:errors.length}));
+  console.log('LOCAL_UI_SUMMARY',JSON.stringify({checked,simulatedRateLimit:1,realRequests:0,errors:errors.length,uiChecks}));
   await browser.close();process.exit(0);
  }
  await ask('ما هي الذرة في العلوم',/نواة|إلكترون|الكترون/);
