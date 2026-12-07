@@ -2,6 +2,8 @@ import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const withTafsir=process.argv.includes('--tafsir');
+const localOnly=process.argv.includes('--local-only');
+let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const url=origin+'/abqari-ai/internal-test.html';
@@ -15,6 +17,11 @@ await page.route(endpoint+'/**',async route=>{
  const req=route.request();
  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}});return}
  calls.push(req.postDataJSON());
+ if(localOnly){await route.fulfill({status:429,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'Simulated rate limit for UI handling test'})});return}
+ // Pace acceptance traffic; never retry a quota error in a loop.
+ const delay=Math.max(0,6500-(Date.now()-lastRequest));
+ if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+ lastRequest=Date.now();
  // Real model call through the same endpoint with the exact browser request body.
  try{
  const response=await fetch(endpoint,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','User-Agent':'Abqari-internal-review/4.0'},body:req.postData(),signal:AbortSignal.timeout(35000)});
@@ -74,6 +81,17 @@ try{
   console.log('TAFSIR_UI_VERBATIM_PASS: complete pagination, contextual lookup, source attribution, invalid reference, no API call');
  }
 
+ if(localOnly){
+  await page.locator('#prompt').fill('ما هي الذرة في العلوم');
+  await page.locator('#form button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
+  assert.match(await page.locator('#messages .assistant').last().innerText(),/بلغت الخدمة حد الاستخدام مؤقتًا/);
+  assert.equal(calls.length,1);
+  await ask('تفسير سورة الإخلاص',/التفسير الميسر/,true);
+  assert.deepEqual(errors,[]);
+  console.log('LOCAL_UI_SUMMARY',JSON.stringify({checked,simulatedRateLimit:1,realRequests:0,errors:errors.length}));
+  await browser.close();process.exit(0);
+ }
  await ask('ما هي الذرة في العلوم',/نواة|إلكترون|الكترون/);
  await ask('كيف يعمل الحاسوب',/معالج|تعليمات|معالجة/);
  await ask('كم حاصل جمع 7 و5',/(?<!\d)(12|١٢)(?!\d)/);
