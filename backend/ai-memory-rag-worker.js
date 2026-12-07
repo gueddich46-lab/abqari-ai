@@ -18,9 +18,25 @@ async function handleRag(request,env,reply,fetcher=fetch){
   }else return reply({error:'Invalid stage'},400);
   const quota=await env.RAG_LIMITER.limit({key:'abqari-rag-preview'});
   if(!quota.success)return reply({error:'Rate limit'},429);
-  const model=env.RAG_MODEL||'llama-3.3-70b-versatile';
-  const r=await fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model,messages:[{role:'system',content:system},{role:'user',content:prompt}],temperature:0,max_completion_tokens:350,response_format:{type:'json_object'}}),signal:AbortSignal.timeout(20000)});
-  if(!r.ok)return reply({error:'RAG model unavailable'},r.status===429?429:502);
+  // Discover models available to this exact API key. Never hard-code a retired model.
+  const auth={'Authorization':'Bearer '+env.GROQ_API_KEY,'Content-Type':'application/json'};
+  const catalog=await fetcher('https://api.groq.com/openai/v1/models',{headers:auth,signal:AbortSignal.timeout(5000)});
+  if(!catalog.ok){console.warn('RAG catalog HTTP',catalog.status);return reply({error:'RAG model unavailable',providerStatus:catalog.status,phase:'catalog'},catalog.status===429?429:502)}
+  const dataModels=await catalog.json();
+  const available=new Set((Array.isArray(dataModels.data)?dataModels.data:[]).map(x=>x.id));
+  const preferred=['openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'];
+  const models=[...new Set([env.RAG_MODEL,...preferred])].filter(x=>preferred.includes(x)&&available.has(x));
+  if(!models.length)return reply({error:'RAG model unavailable',providerStatus:404,phase:'catalog'},502);
+  let r;
+  // At most one fallback for a model-specific rejection, never for invalid keys or rate limits.
+  for(const model of models.slice(0,2)){
+   const reasoning=model.startsWith('openai/gpt-oss-')?{reasoning_effort:'low',include_reasoning:false}:{reasoning_effort:'none'};
+   r=await fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:auth,body:JSON.stringify({model,messages:[{role:'system',content:system},{role:'user',content:prompt}],temperature:0,max_completion_tokens:1200,response_format:{type:'json_object'},...reasoning}),signal:AbortSignal.timeout(8000)});
+   if(r.ok)break;
+   console.warn('RAG completion HTTP',r.status,model);
+   if(![400,403,404,422].includes(r.status))break;
+  }
+  if(!r?.ok)return reply({error:'RAG model unavailable',providerStatus:r?.status||502,phase:'completion'},r?.status===429?429:502);
   const answer=parseRagJson((await r.json()).choices?.[0]?.message?.content);
   const out=data.stage==='plan'?validateRagPlan(answer):validateRagSelection(answer,data.candidates.map(c=>c.id));
   if(!out)return reply({error:'Invalid model output'},502);
