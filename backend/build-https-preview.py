@@ -78,9 +78,15 @@ replace_once('religiousContent(value)||history.some(x=>religiousContent(x.conten
 replace_once('history:history.slice(-10)','history:generalHistory(history)')
 replace_once('message:value,history:generalHistory(history)','message:prepareGeneralMessage(value),history:generalHistory(history)')
 
+
+# All online tools use the same response validation and one bounded regeneration.
+html=html.replace('const history=[];', (root/'backend/general-answer.js').read_text(encoding='utf-8')+'\nconst history=[];',1)
+replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:prepareGeneralMessage(value),history:generalHistory(history)}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');if(religiousContent(data.reply)){waiting.textContent=RELIGIOUS_HOLD;return}","const data=await requestGeneralAnswer(value,history,API_ENDPOINT);if(data.status!=='ok'){waiting.textContent=GENERAL_UNVERIFIED;return}")
+replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:instruction+'\\\\n\\\\n'+value,history:[]}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');out.textContent=religiousContent(data.reply)?RELIGIOUS_HOLD:data.reply","const data=await requestGeneralAnswer(instruction+'\\n\\n'+value,[],API_ENDPOINT);out.textContent=data.status==='ok'?data.reply:GENERAL_UNVERIFIED")
+
 assert 'voiceToggle' not in html and 'speakReply(data.reply)' not in html
 
-html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="4.0-internal-review">',1)
+html=html.replace('<head>','<head><meta name="robots" content="noindex,nofollow"><meta name="abqari-preview-version" content="4.0-unified-review">',1)
 payload=json.dumps({'records':records,'source':URL,'sha256':PIN,'excluded':excluded,'approved':False},ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
 script=(root/'backend/memory-planner.js').read_text(encoding='utf-8')+'\n'+(root/'backend/https-preview-router.js').read_text(encoding='utf-8')
 assert html.count('</body>')==1
