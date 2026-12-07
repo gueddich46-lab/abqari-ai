@@ -35,7 +35,8 @@ try{
   checked++;console.log('UI PASS',q);
  }
  await ask('السلام عليكم',/وعليكم السلام/,true);
- await ask('من انت',/بشير قديش/,true);
+ await ask('من انت',/عبقري AI/,true);
+ assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/بشير|خارجي/);
  await ask('كم يوجد من آية في القرآن الكريم',/6236/,true);
  await ask('عدد آيات سورة الفرقان',/77/,true);
  await ask('كم عدد آياتها',/77/,true);
