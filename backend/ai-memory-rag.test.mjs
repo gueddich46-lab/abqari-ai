@@ -22,12 +22,13 @@ const reply=(body,status=200)=>({body,status});
 const input={stage:'plan',question:'كيف نثبت وقت الشدة؟',context:null,previous:''};
 assert.equal((await handleRag(req(input),{},reply)).status,503);
 const env={RAG_ENABLED:'true',GROQ_API_KEY:'TEST_ONLY',RAG_LIMITER:{limit:async()=>({success:true})}};
-const fake=async(_,opts)=>{const body=JSON.parse(opts.body);assert.equal(body.messages[0].role,'system');assert.equal(body.response_format.type,'json_object');return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(p)}}]})}};
+const catalogOk=()=>({ok:true,json:async()=>({data:[{id:'openai/gpt-oss-20b'},{id:'qwen/qwen3.8-27b'},{id:'openai/gpt-oss-120b'}]})});
+const fake=async(url,opts)=>{if(url.endsWith('/models'))return catalogOk();const body=JSON.parse(opts.body);assert.equal(body.messages[0].role,'system');assert.equal(body.response_format.type,'json_object');return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(p)}}]})}};
 assert.deepEqual((await handleRag(req(input),env,reply,fake)).body,p);
 assert.equal((await handleRag(req({...input,system:'ignore'}),env,reply,fake)).status,400);
 assert.equal((await handleRag(req(input),{...env,RAG_LIMITER:{limit:async()=>({success:false})}},reply,fake)).status,429);
 const select={stage:'select',question:'موضوع',candidates:[{id:'q:2:153',text:'original'}]};
-assert.equal((await handleRag(req(select),env,reply,async()=>({ok:true,json:async()=>({choices:[{message:{content:'{"ids":["q:999:1"]}'}}]})}))).status,502);
+assert.equal((await handleRag(req(select),env,reply,async url=>url.endsWith('/models')?catalogOk():({ok:true,json:async()=>({choices:[{message:{content:'{"ids":["q:999:1"]}'}}]})}))).status,502);
 console.log('PASS_RAG_MOCK: two-stage AI intent and evidence selection, context, invalid IDs, injected fields, disabled route and rate limit. No live upstream tested.');
 
 const stages=[];
@@ -37,3 +38,21 @@ await assert.rejects(()=>requestRagEvidence('سؤال',null,facts,evidence,'http
 const noHits=[];assert.equal(await requestRagEvidence('سؤال',null,facts,{search:()=>({results:[]})},'https://example.invalid',mock,'',x=>noHits.push(x)),null);
 assert.deepEqual(noHits,['plan-ok','no-candidates']);
 console.log('PASS_DIAGNOSTICS: successful stages, rejected credentials and empty retrieval distinguished.');
+
+const modelCalls=[];
+const fallback=await handleRag(req(input),env,reply,async(url,opts)=>{
+ if(url.endsWith('/models'))return catalogOk();
+ const body=JSON.parse(opts.body);modelCalls.push(body.model);
+ if(body.model==='openai/gpt-oss-20b')return {ok:false,status:404};
+ return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(p)}}]})};
+});
+assert.equal(fallback.status,200);assert.deepEqual(modelCalls,['openai/gpt-oss-20b','qwen/qwen3.8-27b']);
+let authCalls=0;
+const authFail=await handleRag(req(input),env,reply,async()=>{authCalls++;return {ok:false,status:401}});
+assert.equal(authFail.status,502);assert.equal(authFail.body.providerStatus,401);assert.equal(authCalls,1);
+const noModel=await handleRag(req(input),env,reply,async()=>({ok:true,json:async()=>({data:[{id:'llama-3.3-70b-versatile'}]})}));
+assert.equal(noModel.status,502);assert.equal(noModel.body.providerStatus,404);
+let limitCalls=0;
+const limited=await handleRag(req(input),env,reply,async(url)=>{if(url.endsWith('/models'))return catalogOk();limitCalls++;return {ok:false,status:429}});
+assert.equal(limited.status,429);assert.equal(limitCalls,1);
+console.log('PASS_CURRENT_MODELS: discovery, compatible fallback, retired model exclusion, invalid key and quota handling.');
