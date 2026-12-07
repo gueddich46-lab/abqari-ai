@@ -80,7 +80,7 @@ replace_once('message:value,history:generalHistory(history)','message:prepareGen
 
 
 # All online tools use the same response validation and one bounded regeneration.
-html=html.replace('const history=[];', (root/'backend/general-answer.js').read_text(encoding='utf-8')+'\nconst history=[];',1)
+html=html.replace('const history=[];', (root/'backend/semantic-intent.js').read_text(encoding='utf-8').split('\nexport {')[0]+'\n'+(root/'backend/general-answer.js').read_text(encoding='utf-8')+'\nconst history=[];',1)
 replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:prepareGeneralMessage(value),history:generalHistory(history)}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');if(religiousContent(data.reply)){waiting.textContent=RELIGIOUS_HOLD;return}","const data=await requestGeneralAnswer(value,history,API_ENDPOINT);if(data.status!=='ok'){waiting.textContent=GENERAL_UNVERIFIED;return}")
 replace_once("const response=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:instruction+'\\\\n\\\\n'+value,history:[]}),signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال');if(typeof data.reply!=='string')throw Error('استجابة غير صالحة');out.textContent=religiousContent(data.reply)?RELIGIOUS_HOLD:data.reply","const data=await requestGeneralAnswer(instruction+'\\n\\n'+value,[],API_ENDPOINT);out.textContent=data.status==='ok'?data.reply:GENERAL_UNVERIFIED")
 
