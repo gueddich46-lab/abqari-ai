@@ -1,0 +1,20 @@
+name: Complete tafsir offline memory review (no deployment)
+on:
+  push:
+    branches: [abqari-v2-avatar]
+    paths:
+      - 'backend/import-tafsir-review.py'
+      - '.github/workflows/tafsir-review.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/import-tafsir-review.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abqari-complete-tafsir-review
+          path: tafsir-review/
