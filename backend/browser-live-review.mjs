@@ -34,7 +34,7 @@ if(explainReview){
   const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Content-Type':'application/json'};
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
   const body=route.request().postDataJSON();calls.push(body);
-  assert.equal(route.request().headers()['authorization'],'Bearer '+'test'.repeat(8));
+  assert.equal((await route.request().allHeaders())['authorization'],'Bearer '+'test'.repeat(8));
   const output=body.stage==='plan'?{op:'search',surah:null,ayah:null,scope:'quran',terms:['الصبر','الثبات']}:body.stage==='select'?{ids:[body.candidates[0].id]}:{points:[{text:'تجربة شرح موجز مرتبط بمقطع من المصدر.',ids:[body.candidates[0].id]}]};
   await route.fulfill({status:200,headers,body:JSON.stringify(output)});
  });
@@ -60,7 +60,7 @@ try{
   const source=JSON.parse(fs.readFileSync('tafsir-review/tafsir.json','utf8'));
   const row=source.records.find(r=>Number(r.sura)===Number(s)&&Number(r.aya)===Number(a));
   assert.ok(row);
-  assert.ok((await details.innerText()).includes(row.translation));
+  assert.ok((await details.locator('section p').allTextContents()).includes(row.translation));
   assert.deepEqual(errors,[]);
   console.log('PASS_EXPLANATION_UI: all three simulated requests; explanation first, original source unchanged and expandable; no browser errors.');
   process.exitCode=0;
