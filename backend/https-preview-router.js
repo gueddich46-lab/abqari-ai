@@ -20,6 +20,8 @@ note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4p
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
+const SEMANTIC_ON=new URLSearchParams(location.search).get('ai-intent')==='1';
+if(SEMANTIC_ON)note.textContent+=' • محرك فهم القصد التجريبي مفعّل؛ الأسئلة وسياقها تُرسل إلى خدمة الذكاء الاصطناعي.';
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
 const AI_ANSWER_ON=new URLSearchParams(location.search).get('ai-answer')==='1';
@@ -91,20 +93,41 @@ if(identity){e.preventDefault();e.stopImmediatePropagation();if(recognition)reco
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
-}let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
-const previousQuestion=lastQuestion;lastQuestion=value;
+}
+let lookupValue=value,r;
+if(SEMANTIC_ON){
+ e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();
+ if(!ONLINE_OK){input.value='';bubble(value,'user');bubble('فهم السؤال التجريبي يحتاج اتصال HTTPS.','assistant');return}
+ busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
+ const waiting=bubble('عبقري يفهم قصد السؤال…','assistant');let decision,error;
+ try{decision=await requestSemanticIntent(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,API_ENDPOINT)}
+ catch(e){error=e}
+ finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
+ if(error||decision?.route==='clarify'||!decision){
+  input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(error?error.message:'هل يمكنك توضيح المقصود بالسؤال؟','assistant').scrollIntoView({block:'start'});return
+ }
+ if(decision.route==='general'){
+  lastLocal=false;lastSurah=null;lastQuestion='';input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');
+  const box=bubble('','assistant');renderReply(box,decision.answer);history.push({role:'user',content:value},{role:'assistant',content:decision.answer});attachReadButton(box,decision.answer);box.scrollIntoView({block:'start'});return
+ }
+ lookupValue=decision.query;r=classify(lookupValue);if(r.type==='general')r={type:'hold'};
+}else{
+ r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}
+ e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();
+}
+const previousQuestion=lastLocal?lastQuestion:'';lastLocal=true;lastQuestion=lookupValue;
 if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
- try{const planned=await requestRagEvidence(value,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport,AI_ANSWER_ON);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
+ try{const planned=await requestRagEvidence(lookupValue,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport,AI_ANSWER_ON);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
-if(tafsir&&r.type==='hold'){
+if(!SEMANTIC_ON&&tafsir&&r.type==='hold'){
  const found=tafsir.evidence.search(value,lastSurah);
  if(found.results.length){tafsir.displayEvidence(found,value);return}
 }
-if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
+if(!SEMANTIC_ON&&(r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يبحث عن المقصود في ذاكرته…','assistant');
  try{const proposed=await requestMemoryPlan(value,quran.facts,lastSurah,API_ENDPOINT);if(proposed)r=proposed}
@@ -112,5 +135,5 @@ if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&['tafsir','surah-info','surah-topics','tafsir-clarify'].includes(r.type)){if(r.s)lastSurah=r.s;tafsir.display(r,value);return}
-if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;if(tafsir&&!hadith.search(r.query).length){const found=tafsir.evidence.search(value);if(found.results.length){tafsir.displayEvidence(found,value);return}}hadith.display(r.query,value);return}hold(value)},true);
+if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;if(!SEMANTIC_ON&&tafsir&&!hadith.search(r.query).length){const found=tafsir.evidence.search(value);if(found.results.length){tafsir.displayEvidence(found,value);return}}hadith.display(r.query,value);return}hold(value)},true);
 })();
