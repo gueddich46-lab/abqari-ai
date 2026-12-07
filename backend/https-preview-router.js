@@ -45,6 +45,10 @@ const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?:
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
 }let r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;return}e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();lastLocal=true;
+if(tafsir&&r.type==='hold'){
+ const found=tafsir.evidence.search(value,lastSurah);
+ if(found.results.length){tafsir.displayEvidence(found,value);return}
+}
 if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يبحث عن المقصود في ذاكرته…','assistant');
@@ -53,5 +57,5 @@ if((r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ONLINE_OK){
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&['tafsir','surah-info','surah-topics','tafsir-clarify'].includes(r.type)){if(r.s)lastSurah=r.s;tafsir.display(r,value);return}
-if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;hadith.display(r.query,value);return}hold(value)},true);
+if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;if(tafsir&&!hadith.search(r.query).length){const found=tafsir.evidence.search(value);if(found.results.length){tafsir.displayEvidence(found,value);return}}hadith.display(r.query,value);return}hold(value)},true);
 })();
