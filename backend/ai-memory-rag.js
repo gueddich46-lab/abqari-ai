@@ -18,6 +18,14 @@ function validateRagSelection(p,ids){
  if(!p||Object.keys(p).some(k=>k!=='ids')||!Array.isArray(p.ids)||p.ids.length>5||p.ids.some(id=>typeof id!=='string'||!ids.includes(id))||new Set(p.ids).size!==p.ids.length)return null;
  return p.ids;
 }
+// A cited paraphrase is not a verified quotation or a guarantee of entailment.
+function validateRagExplanation(p,ids){
+ if(!p||Object.keys(p).length!==1||!Array.isArray(p.points)||p.points.length<1||p.points.length>4)return null;
+ for(const point of p.points){
+  if(!point||Object.keys(point).length!==2||typeof point.text!=='string'||point.text.trim().length<8||point.text.length>320||/[﴿﴾«»"<>]|قال الله|قال تعالى|قال رسول الله|قال النبي/u.test(point.text)||!Array.isArray(point.ids)||!point.ids.length||point.ids.length>3||new Set(point.ids).size!==point.ids.length||point.ids.some(id=>!ids.includes(id)))return null;
+ }
+ return p.points.map(x=>({text:x.text.trim(),ids:x.ids.slice()}));
+}
 async function ragCall(endpoint,body,fetcher=fetch){
  const raw=JSON.stringify(body);if(new TextEncoder().encode(raw).length>11500)throw Error('RAG request exceeds limit');
  const res=await fetcher(endpoint.replace(/\/$/,'')+'/memory-rag',{method:'POST',headers:{'Content-Type':'application/json'},body:raw,signal:AbortSignal.timeout(25000)});
@@ -28,7 +36,7 @@ async function ragCall(endpoint,body,fetcher=fetch){
  return res.json();
 }
 function evidenceId(d){return d.kind==='tafsir'?'q:'+d.s+':'+d.a:'h:'+d.row.id}
-async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fetcher=fetch,previous='',report=()=>{}){
+async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fetcher=fetch,previous='',report=()=>{},explain=false){
  if(typeof question!=='string'||!question.trim()||question.length>800)return null;
  const p=validateRagPlan(await ragCall(endpoint,{stage:'plan',question,context:Number.isInteger(lastSurah)?lastSurah:null,previous:String(previous||'').slice(0,800)},fetcher),facts);
  if(!p){report('invalid-plan');return null}if(p.op==='clarify'){report('clarify');return null}
@@ -50,7 +58,17 @@ async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fet
  const chosen=validateRagSelection(await ragCall(endpoint,{stage:'select',question,candidates:snippets},fetcher),list.map(([id])=>id));
  if(!chosen){report('invalid-selection');return null}if(!chosen.length){report('no-selection');return null}
  report('selection-ok');
- return {type:'rag-evidence',found:{mode:'ai-selected',scope:p.surah,results:chosen.map(id=>candidates.get(id))}};
+ const found={mode:'ai-selected',scope:p.surah,results:chosen.map(id=>candidates.get(id))};
+ if(explain){
+  report('explain-start');
+  // Only selected source excerpts, no additional history, and no generated quotes.
+  const excerpts=found.results.map(d=>({id:evidenceId(d),text:(d.kind==='tafsir'?d.row.translation:d.row.explanation||d.row.hadeeth).slice(0,600)}));
+  try{
+   const points=validateRagExplanation(await ragCall(endpoint,{stage:'explain',question,candidates:excerpts},fetcher),chosen);
+   if(points){found.explanation=points;report('explain-ok')}else report('explain-fallback');
+  }catch{report('explain-fallback')}
+ }
+ return {type:'rag-evidence',found};
 }
 
-export {parseRagJson,validateRagPlan,validateRagSelection,requestRagEvidence};
+export {parseRagJson,validateRagPlan,validateRagSelection,validateRagExplanation,requestRagEvidence};
