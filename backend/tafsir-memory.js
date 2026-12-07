@@ -21,7 +21,8 @@ function createTafsirMemory(data,facts,normalize){
   else if((m=scope.match(/^(?:سوره )?(.+?) (?:الايه|ايه) (\d+)$/u))){s=facts.surah(m[1]);a=Number(m[2])}
   else if(/^(?:هذه السوره|هذي السوره|السوره|هذه|ذلك)$/.test(scope)){s=facts.surah(last)}
   else s=facts.surah(scope);
-  if(!s||a!==null&&(!Number.isInteger(a)||a<1||a>facts.verseCount(s)))return {type:'tafsir-clarify'};
+  if(!s)return intro||/(?:^| )(?:سوره|السوره|ايه|الايه)(?: |$)/u.test(scope)?{type:'tafsir-clarify'}:null;
+  if(a!==null&&(!Number.isInteger(a)||a<1||a>facts.verseCount(s)))return {type:'tafsir-clarify'};
   return {type:intro?'surah-info':'tafsir',s,a};
  }
  const get=(s,a=null)=>a===null?Array.from(index.get(s)?.values()||[]):index.get(s)?.has(a)?[index.get(s).get(a)]:[];
