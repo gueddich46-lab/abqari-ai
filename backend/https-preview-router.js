@@ -135,5 +135,5 @@ if(!SEMANTIC_ON&&(r.type==='hold'||r.type==='fact'&&r.fact.kind==='clarify')&&ON
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&['tafsir','surah-info','surah-topics','tafsir-clarify'].includes(r.type)){if(r.s)lastSurah=r.s;tafsir.display(r,value);return}
-if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;if(!SEMANTIC_ON&&tafsir&&!hadith.search(r.query).length){const found=tafsir.evidence.search(value);if(found.results.length){tafsir.displayEvidence(found,value);return}}hadith.display(r.query,value);return}hold(value)},true);
+if(r.type==='fact'){if(r.fact.s)lastSurah=r.fact.s;showFact(r.fact,value);return}if(r.type==='quran'){lastSurah=r.s;quran.display(r.s,r.a,value);return}if(r.type==='hadith'){lastSurah=null;if(SEMANTIC_ON&&!/^\d+$/.test(r.query)){hold(value);return}if(!SEMANTIC_ON&&tafsir&&!hadith.search(r.query).length){const found=tafsir.evidence.search(value);if(found.results.length){tafsir.displayEvidence(found,value);return}}hadith.display(r.query,value);return}hold(value)},true);
 })();
