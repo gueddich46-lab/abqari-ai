@@ -9,7 +9,8 @@ path=root/'review-output/abqari-4-0-review.html'
 html=path.read_text(encoding='utf-8')
 needle='<script>// Model proposes a retrieval action;'
 assert html.count(needle)==1,'Unexpected template'
-module=(root/'backend/tafsir-memory.js').read_text(encoding='utf-8')
+rag=(root/'backend/ai-memory-rag.js').read_text(encoding='utf-8').split('\nexport {')[0]
+module=rag+'\n'+(root/'backend/tafsir-memory.js').read_text(encoding='utf-8')
 html=html.replace(needle,'<script type="application/json" id="tafsir-review-data">'+data.decode().replace('<','\\u003c')+'</script><script>'+module+'\n</script>'+needle,1)
 html=html.replace('4.0-unified-review','4.0-tafsir-internal-review')
 assert json.loads(re.search(r'<script type="application/json" id="tafsir-review-data">(.*?)</script>',html,re.S).group(1))==obj
