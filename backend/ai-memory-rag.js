@@ -21,14 +21,18 @@ function validateRagSelection(p,ids){
 async function ragCall(endpoint,body,fetcher=fetch){
  const raw=JSON.stringify(body);if(new TextEncoder().encode(raw).length>11500)throw Error('RAG request exceeds limit');
  const res=await fetcher(endpoint.replace(/\/$/,'')+'/memory-rag',{method:'POST',headers:{'Content-Type':'application/json'},body:raw,signal:AbortSignal.timeout(25000)});
- if(!res.ok)throw Error('RAG unavailable ('+res.status+')');
+ if(!res.ok){
+  let code='';try{const data=await res.json();if(['RAG disabled','Private preview disabled','Unauthorized','Forbidden origin','Rate limit','RAG model unavailable','Invalid model output','RAG request failed','Invalid plan input','Invalid candidates'].includes(data.error))code=data.error}catch{}
+  const e=new Error('RAG unavailable');e.ragStatus=res.status;e.ragCode=code;e.ragStage=body.stage;throw e;
+ }
  return res.json();
 }
 function evidenceId(d){return d.kind==='tafsir'?'q:'+d.s+':'+d.a:'h:'+d.row.id}
-async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fetcher=fetch,previous=''){
+async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fetcher=fetch,previous='',report=()=>{}){
  if(typeof question!=='string'||!question.trim()||question.length>800)return null;
  const p=validateRagPlan(await ragCall(endpoint,{stage:'plan',question,context:Number.isInteger(lastSurah)?lastSurah:null,previous:String(previous||'').slice(0,800)},fetcher),facts);
- if(!p||p.op==='clarify')return null;
+ if(!p){report('invalid-plan');return null}if(p.op==='clarify'){report('clarify');return null}
+ report('plan-ok');
  if(p.op==='count'||p.op==='order')return {type:'fact',fact:facts.fact(p.op,p.surah)};
  if(p.op==='chapter'||p.op==='verse')return {type:'quran',s:p.surah,a:p.ayah};
 
@@ -39,11 +43,13 @@ async function requestRagEvidence(question,lastSurah,facts,evidence,endpoint,fet
   const query=(p.surah?'سورة '+facts.name(p.surah)+' ':p.scope==='quran'?'القرآن ':p.scope==='hadith'?'حديث ':'')+term;
   for(const d of evidence.search(query,p.surah||lastSurah).results){if(p.surah&&(d.kind!=='tafsir'||d.s!==p.surah))continue;if(p.scope==='quran'&&d.kind!=='tafsir'||p.scope==='hadith'&&d.kind!=='hadith')continue;candidates.set(evidenceId(d),d)}
  }
- if(!candidates.size)return null;
+ if(!candidates.size){report('no-candidates');return null}
+ report('candidates-ok');
  const list=[...candidates.entries()].slice(0,10);
  const snippets=list.map(([id,d])=>({id,text:(d.kind==='tafsir'?d.row.translation:d.row.title+' '+d.row.hadeeth+' '+d.row.explanation).slice(0,280)}));
  const chosen=validateRagSelection(await ragCall(endpoint,{stage:'select',question,candidates:snippets},fetcher),list.map(([id])=>id));
- if(!chosen?.length)return null;
+ if(!chosen){report('invalid-selection');return null}if(!chosen.length){report('no-selection');return null}
+ report('selection-ok');
  return {type:'rag-evidence',found:{mode:'ai-selected',scope:p.surah,results:chosen.map(id=>candidates.get(id))}};
 }
 
