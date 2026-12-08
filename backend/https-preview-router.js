@@ -20,7 +20,9 @@ note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4p
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
-const BRAIN_ON=new URLSearchParams(location.search).get('ai-brain')==='1';
+// The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
+const FIXED_INTERFACE_RELEASE=/\/abqari-6-2-interface-review\.html$/.test(location.pathname);
+const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
 const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
 let intentTokenInput=null,intentCheck=null,intentStatus=null;
@@ -59,8 +61,8 @@ function semanticPreviewFetch(url,opts){
 }
 if(SEMANTIC_ON)note.textContent+=' • محرك فهم القصد التجريبي مفعّل؛ الأسئلة وسياقها تُرسل إلى خدمة الذكاء الاصطناعي.';
 // Explicit test opt-in only until the new server route has been deployed and verified.
-const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
-const AI_ANSWER_ON=new URLSearchParams(location.search).get('ai-answer')==='1';
+const AI_MEMORY_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-memory')==='1';
+const AI_ANSWER_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-answer')==='1';
 const RAG_PREVIEW_ENDPOINT='https://abqari-memory-review.gueddich46.workers.dev';
 let ragTokenInput=null,ragStatus=null,ragCheck=null,ragChecking=false;
 function setRagStatus(message){if(ragStatus)ragStatus.textContent=message}
@@ -182,7 +184,7 @@ function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;inpu
 function hold(value,reason=''){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(reason||'لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
 form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const identity=identityAnswer(hadith.normalize(value));
-if(BRAIN_ON&&new URLSearchParams(location.search).get('ai-ui')==='1'&&/^(?:من انت|من تكون|عرفني بنفسك|عرف بنفسك)$/u.test(hadith.normalize(value))){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastQuestion='';input.value='';input.blur();chatPanel.classList.add('has-conversation');const answer='أنا عبقري AI (Abqari AI)، تطبيق محادثة طوّره بشير قديش.';bubble(value,'user');const box=bubble('','assistant');appendReadableAnswer(box,answer);history.push({role:'user',content:value},{role:'assistant',content:answer});attachReadButton(box,answer);box.scrollIntoView({block:'start'});return}
+if(BRAIN_ON&&(FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-ui')==='1')&&/^(?:من انت|من تكون|عرفني بنفسك|عرف بنفسك)$/u.test(hadith.normalize(value))){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastQuestion='';input.value='';input.blur();chatPanel.classList.add('has-conversation');const answer='أنا عبقري AI (Abqari AI)، تطبيق محادثة طوّره بشير قديش.';bubble(value,'user');const box=bubble('','assistant');appendReadableAnswer(box,answer);history.push({role:'user',content:value},{role:'assistant',content:answer});attachReadButton(box,answer);box.scrollIntoView({block:'start'});return}
 if(identity&&!BRAIN_ON){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble(identity,'assistant');attachReadButton(box,identity);box.scrollIntoView({block:'start'});return}
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
 if(!BRAIN_ON&&(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting))){
