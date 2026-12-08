@@ -75,7 +75,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v3',budget,signing});
+  return reply({...base,probe:'v4',budget,signing});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -93,9 +93,22 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
    let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
    if(!data||Object.keys(data).join(',')!=='token'||typeof data.token!=='string'||!data.token||data.token.length>2048)return reply({error:'Invalid challenge'},400);
    stage='session-limit';if(!(await env.SESSION_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
-   stage='turnstile';const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'manual',signal:AbortSignal.timeout(12000)});
-   if(!check.ok){console.warn('gateway-turnstile-http',check.status);return reply({error:'Verification unavailable'},503);}
-   const result=await check.json();
+   stage='turnstile';
+   const form=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip});
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),12000);
+   let check,result;
+   try{
+    check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form.toString(),redirect:'manual',signal:controller.signal});
+    if(!check.ok){console.warn('gateway-turnstile-http-v4',check.status);return reply({error:'Verification unavailable'},503)}
+    result=await check.json();
+   }catch(e){
+    const msg=String(e?.message||'');
+    const kind=controller.signal.aborted?'timeout':/illegal invocation|incorrect this/i.test(msg)?'illegal-invocation':/redirect/i.test(msg)?'redirect':/network|fetch failed|connection|dns|tls|ssl/i.test(msg)?'network':/json|unexpected token/i.test(msg)?'response-json':/signal|abort/i.test(msg)?'abort-signal':'other';
+    console.warn('gateway-turnstile-failure-v4',kind,e instanceof TypeError?'TypeError':'Error');
+    return reply({error:'Verification unavailable',stage:'turnstile'},503);
+   }finally{clearTimeout(timer)}
+
    if(result.success!==true||result.hostname!==HOST||result.action!==ACTION)return reply({error:'Verification failed'},403);
    stage='budget-session';if(!await reserveTrial(env,'session'))return reply({error:'Trial limit reached'},429);
    stage='signing';return reply({session:await issueSession(env.SESSION_SECRET,now),expiresIn:1800});
