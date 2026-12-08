@@ -13,6 +13,9 @@ rag=(root/'backend/ai-memory-rag.js').read_text(encoding='utf-8').split('\nexpor
 module=rag+'\n'+(root/'backend/tafsir-memory.js').read_text(encoding='utf-8')
 html=html.replace(needle,'<script type="application/json" id="tafsir-review-data">'+data.decode().replace('<','\\u003c')+'</script><script>'+module+'\n</script>'+needle,1)
 html=html.replace('4.0-unified-review','4.0-tafsir-internal-review')
+ui=(root/'backend/interface-review.js').read_text(encoding='utf-8')
+assert html.count('</body>')==1
+html=html.replace('</body>','<script>'+ui+'</script></body>')
 assert json.loads(re.search(r'<script type="application/json" id="tafsir-review-data">(.*?)</script>',html,re.S).group(1))==obj
 (root/'review-output/abqari-4-0-tafsir-review.html').write_text(html,encoding='utf-8')
 print('TAFSIR_PREVIEW_BUILT: pinned 6236 commentary rows embedded, no deployment.')
