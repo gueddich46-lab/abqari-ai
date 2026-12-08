@@ -105,6 +105,63 @@ function privateRagFetch(url,opts){
  const token=ragTokenInput?.value.trim()||'';if(token.length<24)throw Error('Private preview token missing');
  return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
 }
+
+function appendReadableAnswer(target,raw){
+ const text=String(raw??'').replace(/\r\n?/g,'\n');
+ const el=(tag,cls,parent)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(parent)parent.append(node);return node};
+ // Render only a small Markdown subset via DOM text nodes, never model HTML.
+ function inline(parent,line){
+  const parts=line.split(/(\*\*[^*\n]+\*\*|__[^_\n]+__|\x60[^\x60\n]+\x60|\*[^*\n]+\*|_[^_\n]+_)/g);
+  for(const part of parts){
+   const bold=part.startsWith('**')&&part.endsWith('**')||part.startsWith('__')&&part.endsWith('__');
+   const emphasis=!bold&&(part.startsWith('*')&&part.endsWith('*')||part.startsWith('_')&&part.endsWith('_'));
+   const code=part.startsWith('\x60')&&part.endsWith('\x60');
+   if(bold||emphasis||code){const item=el(bold?'strong':emphasis?'em':'code','',parent);item.textContent=part.slice(bold?2:1,bold?-2:-1);}
+   else parent.append(document.createTextNode(part));
+  }
+ }
+ const lines=text.split('\n');
+ const cells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim());
+ const separator=line=>line&&cells(line).length>=2&&cells(line).every(x=>/^:?-{3,}:?$/.test(x));
+ const content=el('div','brain-readable',target);content.dir='auto';
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i],trim=line.trim();if(!trim)continue;
+  if(/^(\x60{3}|~{3})/.test(trim)){
+   const buf=[];while(i+1<lines.length&&!/^(\x60{3}|~{3})/.test(lines[i+1].trim()))buf.push(lines[++i]);if(i+1<lines.length)i++;
+   const pre=el('pre','',content);const code=el('code','',pre);code.textContent=buf.join('\n');continue;
+  }
+  if(trim.includes('|')&&separator(lines[i+1])&&cells(trim).length===cells(lines[i+1]).length){
+   const headers=cells(trim),wrap=el('div','brain-table-scroll',content);wrap.tabIndex=0;wrap.setAttribute('aria-label','جدول قابل للتمرير أفقيًا');
+   const table=el('table','brain-answer-table',wrap),thead=el('thead','',table),head=el('tr','',thead);
+   headers.forEach(h=>{const th=el('th','',head);th.scope='col';inline(th,h)});const tbody=el('tbody','',table);i++;
+   while(i+1<lines.length&&lines[i+1].includes('|')&&cells(lines[i+1]).length===headers.length){const tr=el('tr','',tbody);cells(lines[++i]).forEach(v=>inline(el('td','',tr),v))}
+   continue;
+  }
+  const title=trim.match(/^#{1,6}\s+(.+)$/);if(title){inline(el('h3','',content),title[1]);continue}
+  const list=trim.match(/^([-*+]|\d+[.)])\s+(.+)$/);
+  if(list){const ordered=/^\d/.test(list[1]);const ul=el(ordered?'ol':'ul','',content);if(ordered)ul.start=parseInt(list[1],10);inline(el('li','',ul),list[2]);
+   while(i+1<lines.length){const m=lines[i+1].trim().match(/^([-*+]|\d+[.)])\s+(.+)$/);if(!m||/^\d/.test(m[1])!==ordered)break;inline(el('li','',ul),m[2]);i++}continue;
+  }
+  if(/^[-*_]{3,}$/.test(trim)){el('hr','',content);continue}
+  inline(el('p','',content),line);
+ }
+}
+function showBrainSources(box,sources){
+ const panel=document.createElement('details');panel.className='brain-sources';panel.open=true;
+ const summary=document.createElement('summary');summary.textContent='مصادر البحث ('+sources.length+')';panel.append(summary);
+ for(const [i,source] of sources.entries()){
+  const item=document.createElement('a');item.className='brain-source';item.href=source.url;item.target='_blank';item.rel='noopener noreferrer';
+  const title=document.createElement('strong');title.textContent=(i+1)+'. '+source.title;
+  const host=document.createElement('small');host.dir='ltr';host.textContent=new URL(source.url).hostname;
+  item.append(title,host);panel.append(item);
+ }
+ box.append(panel);
+}
+if(BRAIN_ON){
+ const style=document.createElement('style');style.textContent='.brain-readable{min-width:0;overflow-wrap:anywhere;line-height:1.8;white-space:normal}.brain-readable p{margin:.55em 0;white-space:pre-wrap}.brain-readable h3{font-size:1.06em;margin:.9em 0 .4em}.brain-readable ul,.brain-readable ol{padding-inline-start:1.5em;margin:.6em 0}.brain-readable li{margin:.2em 0}.brain-readable pre{max-width:100%;overflow:auto;white-space:pre;direction:ltr;text-align:left;background:#7782a41c;padding:12px;border-radius:10px}.brain-readable code{font-size:.86em;overflow-wrap:anywhere}.brain-table-scroll{overflow-x:auto;max-width:100%;margin:12px 0;border:1px solid #9486dd55;border-radius:10px}.brain-answer-table{border-collapse:collapse;width:100%;min-width:260px;font-size:.88em;text-align:start}.brain-answer-table th,.brain-answer-table td{padding:9px 10px;text-align:start;vertical-align:top;border-bottom:1px solid #9486dd33}.brain-answer-table th{background:#9486dd20}.brain-sources{margin:12px 0 4px;padding:10px;border:1px solid #9486dd55;border-radius:12px}.brain-sources summary{cursor:pointer;font-weight:bold;font-size:.9em}.brain-source{display:block!important;margin:8px 0;padding:10px;border-radius:8px;background:#9486dd16;text-decoration:none!important;overflow-wrap:anywhere}.brain-source strong,.brain-source small{display:block}.brain-source small{opacity:.8;font-size:.75em;margin-top:4px;text-align:start}.brain-source:focus-visible,.brain-table-scroll:focus-visible{outline:2px solid #a78bfa}';
+ document.head.append(style);
+}
+
 function classify(value){
  if(!quran||!hadith)return {type:'hold'};
  const interpretation=tafsir?.resolve(value,lastSurah);if(interpretation)return interpretation;
@@ -144,7 +201,7 @@ if(SEMANTIC_ON){
  }
  if(decision.route==='general'||decision.route==='web'){
   lastLocal=false;lastSurah=null;lastQuestion='';input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');
-  const box=bubble('','assistant');if(decision.route==='web'){const heading=document.createElement('strong');heading.textContent='نتيجة البحث في الإنترنت';box.append(heading);const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.textContent=decision.answer;box.append(answer);const title=document.createElement('strong');title.textContent='المصادر التي أعادتها أداة البحث';box.append(title);for(const source of decision.sources){const line=document.createElement('p'),link=document.createElement('a');link.href=source.url;link.textContent=source.title;link.target='_blank';link.rel='noopener noreferrer';line.append(link);box.append(line)}}else renderReply(box,decision.answer);history.push({role:'user',content:value},{role:'assistant',content:decision.answer});attachReadButton(box,decision.answer);box.scrollIntoView({block:'start'});return
+  const box=bubble('','assistant');if(BRAIN_ON){if(decision.route==='web'){const heading=document.createElement('strong');heading.textContent='نتيجة البحث في الإنترنت';box.append(heading)}appendReadableAnswer(box,decision.answer);if(decision.route==='web')showBrainSources(box,decision.sources)}else if(decision.route==='web'){const heading=document.createElement('strong');heading.textContent='نتيجة البحث في الإنترنت';box.append(heading);const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.textContent=decision.answer;box.append(answer);const title=document.createElement('strong');title.textContent='المصادر التي أعادتها أداة البحث';box.append(title);for(const source of decision.sources){const line=document.createElement('p'),link=document.createElement('a');link.href=source.url;link.textContent=source.title;link.target='_blank';link.rel='noopener noreferrer';line.append(link);box.append(line)}}else renderReply(box,decision.answer);history.push({role:'user',content:value},{role:'assistant',content:decision.answer});attachReadButton(box,decision.answer);box.scrollIntoView({block:'start'});return
  }
  lookupValue=decision.query;r=classify(lookupValue);if(r.type==='general')r={type:'hold'};
  // In semantic mode only exact local references bypass source planning. Other religious questions use the original request plus selected context.
