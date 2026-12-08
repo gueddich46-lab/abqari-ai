@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 2d64ed6020567e6262234997dec6804fb3810986
+          ref: d3c87e41d671ca11fac7017370382f3d4497e76b
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -37,6 +37,7 @@ jobs:
           node _preview-build/backend/context-guard.test.mjs
           node _preview-build/backend/general-answer.test.mjs
           node _preview-build/backend/semantic-intent.test.mjs
+          node _preview-build/backend/brain.test.mjs
           node _preview-build/backend/ai-memory-rag.test.mjs
           cd _preview-build
           python3 backend/import-tafsir-review.py
@@ -54,23 +55,25 @@ jobs:
           node backend/browser-live-review.mjs --tafsir --explain-review
           node backend/browser-live-review.mjs --tafsir --context-review
           node backend/browser-live-review.mjs --tafsir --semantic-review
+          node backend/browser-live-review.mjs --tafsir --brain-review
       - name: Persist separate explanatory review page
         run: |
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-5-1-unified-review.html
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-0-brain-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-5-1-unified-review.html
+          git add -- abqari-6-0-brain-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist separate Abqari 5.1 unified review"
+            git commit -m "Persist separate Abqari 6.0 primary brain review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-5-1-unified-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-5-1-unified-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-0-brain-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-0-brain-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
+          cmp abqari-5-1-unified-review.html "$RUNNER_TEMP/abqari-site/abqari-5-1-unified-review.html"
           cmp abqari-5-0-semantic-review.html "$RUNNER_TEMP/abqari-site/abqari-5-0-semantic-review.html"
           cmp abqari-4-1-context-review.html "$RUNNER_TEMP/abqari-site/abqari-4-1-context-review.html"
           cmp abqari-4-0-rag-answer-review.html "$RUNNER_TEMP/abqari-site/abqari-4-0-rag-answer-review.html"
@@ -88,11 +91,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib,os
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-5-1-unified-review.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-0-brain-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
               try:
-                  url=page+'?v=510&ai-intent=1&ai-memory=1&ai-answer=1&verify='+str(time.time_ns())
+                  url=page+'?v=600&ai-brain=1&ai-memory=1&ai-answer=1&verify='+str(time.time_ns())
                   req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/4.0.7'})
                   with urllib.request.urlopen(req,timeout=20) as r:
                       body=r.read(25_000_000)
@@ -107,6 +110,8 @@ jobs:
                       assert b'function requestSemanticIntent' in body
                       assert b'intent-connection-status' in body
                       assert b'function validateWebAnswer' in body
+                      assert b'function requestBrain' in body
+                      assert b'function requestBrainExplanation' in body
                       assert b'abqari-intent-preview.gueddich46.workers.dev' in body
                       assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
@@ -126,7 +131,7 @@ jobs:
           with urllib.request.urlopen(endpoint+'/health',timeout=20) as r:
               info=json.load(r)
           assert info.get('service')=='abqari-intent-preview' and info.get('configured') is True
-          req=urllib.request.Request(endpoint+'/intent',data=b'{}',headers={'Content-Type':'application/json','Origin':'https://gueddich46-lab.github.io'},method='POST')
+          req=urllib.request.Request(endpoint+'/brain',data=b'{}',headers={'Content-Type':'application/json','Origin':'https://gueddich46-lab.github.io'},method='POST')
           try:
               urllib.request.urlopen(req,timeout=20)
               raise AssertionError('Private endpoint accepted unauthenticated request')
