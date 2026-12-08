@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: d40f7be02d91485e232c495db4dcbc706777c0e0
+          ref: ab0c96ceb28fcf4d9b21e0bf68c42076aacb7eec
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -61,21 +61,22 @@ jobs:
           node backend/browser-gateway-review.mjs
       - name: Persist separate explanatory review page
         run: |
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-6-gateway-review.html
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-6-2-gateway-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-6-6-gateway-review.html
+          git add -- abqari-6-6-2-gateway-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist separate Abqari 6.6 automatic gateway review"
+            git commit -m "Persist separate Abqari 6.6.2 diagnostic gateway review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
+          cmp abqari-6-6-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
           cmp abqari-6-5-clear-review.html "$RUNNER_TEMP/abqari-site/abqari-6-5-clear-review.html"
           cmp abqari-6-4-responsive-review.html "$RUNNER_TEMP/abqari-site/abqari-6-4-responsive-review.html"
           cmp abqari-6-3-floating-review.html "$RUNNER_TEMP/abqari-site/abqari-6-3-floating-review.html"
@@ -100,7 +101,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib,os
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-6-gateway-review.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-6-2-gateway-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
               try:
@@ -109,7 +110,7 @@ jobs:
                   with urllib.request.urlopen(req,timeout=20) as r:
                       body=r.read(25_000_000)
                       assert r.status==200 and b'4.0-tafsir-internal-review' in body[:200000]
-                      assert hashlib.sha256(body).hexdigest()==expected
+                      assert hashlib.sha256(body).hexdigest()==expected, 'Published page differs from tested build: '+hashlib.sha256(body).hexdigest()
                       assert b'SURAH_TOPIC_INDEX' in body
                       assert b'privateRagFetch' in body
                       assert b'PASS_DIAGNOSTICS' not in body
@@ -138,7 +139,7 @@ jobs:
                   print('HTTPS preview served successfully')
                   break
               except Exception as e:
-                  print('HTTPS verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
+                  print('HTTPS verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),str(e),flush=True)
                   if attempt==11:raise
                   time.sleep(8)
           PY
