@@ -21,12 +21,15 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
-const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear)-review\.html$/.test(location.pathname);
+const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear|6-gateway)-review\.html$/.test(location.pathname);
 const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
-const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
+const GATEWAY_ON=/\/abqari-6-6-gateway-review\.html$/.test(location.pathname);
+const GATEWAY_ENDPOINT='https://abqari-gateway-review.gueddich46.workers.dev';
+const gateway=GATEWAY_ON?createAbqariGatewayClient(GATEWAY_ENDPOINT,document.querySelector('.conversation-heading')):null;
+const INTENT_PREVIEW_ENDPOINT=GATEWAY_ON?GATEWAY_ENDPOINT:'https://abqari-intent-preview.gueddich46.workers.dev';
 let intentTokenInput=null,intentCheck=null,intentStatus=null;
-if(SEMANTIC_ON){
+if(SEMANTIC_ON&&!GATEWAY_ON){
  const panel=document.createElement('section');panel.style.cssText='margin:12px 0;padding:14px;border:1px solid #9486dd66;border-radius:16px;box-sizing:border-box;max-width:100%';
  const heading=document.createElement('strong');heading.textContent=BRAIN_ON?'عبقري 6.0 — العقل الرئيسي':'محرك عبقري 5.0 — تجربة خاصة';
  const label=document.createElement('label');label.style.cssText='display:block;margin:12px 0 6px;color:var(--muted);font-size:14px';label.textContent='رمز تجربة المحرك الجديد';
@@ -54,6 +57,7 @@ if(SEMANTIC_ON){
  panel.append(heading,label,intentCheck,intentStatus);note.after(panel);
 }
 function semanticPreviewFetch(url,opts){
+ if(GATEWAY_ON)return gateway.request(url,opts);
  if(!['/intent','/brain','/brain-explain'].some(path=>url===INTENT_PREVIEW_ENDPOINT+path))throw Error('Unexpected intent destination');
  const token=intentTokenInput?.value.trim()||'';
  if(token.length<24)throw Error('أدخل رمز تجربة المحرك الجديد.');
@@ -63,13 +67,13 @@ if(SEMANTIC_ON)note.textContent+=' • محرك فهم القصد التجريب
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-memory')==='1';
 const AI_ANSWER_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-answer')==='1';
-const RAG_PREVIEW_ENDPOINT='https://abqari-memory-review.gueddich46.workers.dev';
+const RAG_PREVIEW_ENDPOINT=GATEWAY_ON?GATEWAY_ENDPOINT:'https://abqari-memory-review.gueddich46.workers.dev';
 let ragTokenInput=null,ragStatus=null,ragCheck=null,ragChecking=false;
 function setRagStatus(message){if(ragStatus)ragStatus.textContent=message}
 function ragErrorMessage(e){
  const stage=e.ragStage==='select'?'اختيار الأدلة':'فهم السؤال';
  const code=e.ragStatus,detail=e.ragCode;
- if(code===401)return 'رفض الخادم رمز الحماية (401). تحقق من الرمز دون مشاركته.';
+ if(code===401)return GATEWAY_ON?'انتهت جلسة الاتصال الآمن. أعد المحاولة.':'رفض الخادم رمز الحماية (401). تحقق من الرمز دون مشاركته.';
  if(code===403)return 'رفض الاتصال بالخادم (403).';
  if(code===429)return 'بلغت الخدمة حد الطلبات مؤقتًا (429).';
  if(code===503)return 'إعدادات الخادم أو رمز الحماية غير مكتملة (503).';
@@ -82,7 +86,7 @@ function ragReport(stage){
  const messages={'plan-ok':'نجح فهم السؤال بالنموذج. جارٍ البحث…','candidates-ok':'وُجدت أدلة. جارٍ اختيار المناسب…','selection-ok':'نجح فهم السؤال واختيار الأدلة بالذكاء الاصطناعي.','explain-start':'جارٍ صياغة شرح موجز من الأدلة…','explain-ok':'نجح الشرح المرتبط بالمصادر.','explain-fallback':'تعذر الشرح؛ تم الحفاظ على الأدلة الأصلية.','invalid-plan':'خطة النموذج غير صالحة.','clarify':'لم يحدد النموذج المقصود بدقة.','no-candidates':'فهم النموذج السؤال لكن لم يسترجع البحث أدلة مناسبة.','invalid-selection':'اختيار النموذج للمراجع غير صالح.','no-selection':'لم يجد النموذج أدلة كافية بين نتائج البحث.'};
  if(messages[stage])setRagStatus(messages[stage]);
 }
-if(AI_MEMORY_ON&&tafsir){
+if(AI_MEMORY_ON&&tafsir&&!GATEWAY_ON){
  const settings=document.createElement('details');
  settings.style.cssText='padding:8px 0;max-width:100%';
  const title=document.createElement('summary');title.textContent='تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة';
@@ -103,6 +107,7 @@ if(AI_MEMORY_ON&&tafsir){
  settings.append(title,description,ragTokenInput,ragCheck,ragStatus);note.after(settings);
 }
 function privateRagFetch(url,opts){
+ if(GATEWAY_ON)return gateway.request(url,opts);
  if(url!==RAG_PREVIEW_ENDPOINT+'/memory-rag')throw Error('Unexpected preview destination');
  const token=ragTokenInput?.value.trim()||'';if(token.length<24)throw Error('Private preview token missing');
  return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
@@ -214,7 +219,7 @@ if(SEMANTIC_ON){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();
 }
 const previousQuestion=lastLocal?lastQuestion:'';lastLocal=true;lastQuestion=lookupValue;
-if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
+if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&(GATEWAY_ON||ragTokenInput?.value.trim().length>=24)&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
  try{
@@ -233,7 +238,7 @@ if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['ho
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
 if(tafsir&&r.type==='rag-evidence'){lastSurah=r.found.scope||null;tafsir.displayEvidence(r.found,value);if(SEMANTIC_ON){const answer=r.found.explanation?.map(p=>p.text).join(' ')||'تم عرض '+r.found.results.length+' من الأدلة الأصلية من الذاكرة الدينية.';history.push({role:'user',content:value},{role:'assistant',content:answer.slice(0,1200)});}return}
-if(SEMANTIC_ON&&r.type==='hold'){lastSurah=null;lastLocal=false;lastQuestion='';hold(value,ragFailure||'لم يتم تشغيل استرجاع المصادر الدينية. تحقق من رمز الذاكرة في الخانة الأولى.');return}
+if(SEMANTIC_ON&&r.type==='hold'){lastSurah=null;lastLocal=false;lastQuestion='';hold(value,ragFailure||(GATEWAY_ON?'تعذر استرجاع المصادر الدينية. أعد المحاولة.':'لم يتم تشغيل استرجاع المصادر الدينية. تحقق من رمز الذاكرة في الخانة الأولى.'));return}
 if(!SEMANTIC_ON&&tafsir&&r.type==='hold'){
  const found=tafsir.evidence.search(value,lastSurah);
  if(found.results.length){tafsir.displayEvidence(found,value);return}
