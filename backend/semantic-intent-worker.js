@@ -25,11 +25,11 @@ async function handleSemanticIntent(request,env,reply,fetcher=fetch,now=new Date
   const catalog=await fetcher('https://api.groq.com/openai/v1/models',{headers:auth,signal:AbortSignal.timeout(5000)});
   if(!catalog.ok)return reply({error:'Model discovery failed'},catalog.status===429?429:502);
   const list=await catalog.json(),available=new Set((Array.isArray(list.data)?list.data:[]).map(x=>x.id));
-  const models=[...new Set([env.INTENT_MODEL,'openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'])].filter(x=>['openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'].includes(x)&&available.has(x));
+  const models=[...new Set([env.INTENT_MODEL,'openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'])].filter(x=>['openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'].includes(x)&&available.has(x));
   const prompt=JSON.stringify({...d,currentDate:localDate});
   for(const model of models.slice(0,2)){
-   const reasoning=model.startsWith('openai/gpt-oss-')?{reasoning_effort:'low',include_reasoning:false}:{reasoning_effort:'none'};
-   const res=await fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:auth,body:JSON.stringify({model,messages:[{role:'system',content:SYSTEM},{role:'user',content:prompt}],temperature:0,max_completion_tokens:1800,response_format:FORMAT,...reasoning}),signal:AbortSignal.timeout(10000)});
+   const reasoning=model.startsWith('openai/gpt-oss-')?{reasoning_effort:model==='openai/gpt-oss-120b'?'medium':'low',include_reasoning:false}:{reasoning_effort:'none'};
+   const res=await fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:auth,body:JSON.stringify({model,messages:[{role:'system',content:SYSTEM},{role:'user',content:prompt}],temperature:0,max_completion_tokens:4096,response_format:FORMAT,...reasoning}),signal:AbortSignal.timeout(18000)});
    if(!res.ok){if([400,403,404,422].includes(res.status))continue;return reply({error:'Intent model unavailable'},res.status===429?429:502)}
    let value;try{value=JSON.parse((await res.json()).choices?.[0]?.message?.content)}catch{continue}
    const result=validateSemanticIntent(value);
