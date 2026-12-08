@@ -27,4 +27,9 @@ assert.equal((await run(request('/session',{token:'pass'}),{...env,SESSION_LIMIT
 assert.equal((await run(request('/brain',{},session),{...env,IP_LIMIT:deny})).status,429);
 assert.equal((await run(request('/unknown',{},session))).status,404);
 assert.equal((await run(request('/brain',{},session),env,async()=>Response.json({error:env.INTENT_TOKEN},{status:401}))).status,502);
+const health=()=>new Request('https://gateway.invalid/health');
+const disabled={...env,GATEWAY_ENABLED:'false'};
+assert.deepEqual(await (await run(health(),disabled)).json(),{service:'abqari-gateway-review',configured:false,ready:true,enabled:false});
+assert.deepEqual(await (await run(health(),{...disabled,MEMORY_TOKEN:''})).json(),{service:'abqari-gateway-review',configured:false,ready:false,enabled:false});
+assert.equal((await run(request('/brain',{},session),disabled)).status,503);
 console.log('PASS_GATEWAY: server-verified challenge, signed expiration, fixed upstream paths, private credentials, body bounds, rate limits and disabled default; mocks only.');
