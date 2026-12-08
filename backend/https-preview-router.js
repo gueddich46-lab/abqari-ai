@@ -21,7 +21,7 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
-const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive)-review\.html$/.test(location.pathname);
+const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear)-review\.html$/.test(location.pathname);
 const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
 const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
