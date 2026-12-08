@@ -1,0 +1,74 @@
+// Disabled by default. Never send private upstream credentials to a browser.
+const ORIGIN='https://gueddich46-lab.github.io';
+const HOST='gueddich46-lab.github.io';
+const ACTION='abqari_session';
+const VERIFY='https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const UPSTREAMS={
+ '/brain': ['https://abqari-intent-preview.gueddich46.workers.dev/brain','INTENT_TOKEN'],
+ '/brain-explain': ['https://abqari-intent-preview.gueddich46.workers.dev/brain-explain','INTENT_TOKEN'],
+ '/memory-rag': ['https://abqari-memory-review.gueddich46.workers.dev/memory-rag','MEMORY_TOKEN']
+};
+const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8','Vary':'Origin'};
+const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
+const enc=new TextEncoder();
+const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+async function signingKey(secret){return crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])}
+async function issueSession(secret,now=Date.now()){
+ const id=crypto.randomUUID(),exp=Math.floor(now/1000)+1800,payload=id+'.'+exp;
+ return payload+'.'+hex(await crypto.subtle.sign('HMAC',await signingKey(secret),enc.encode(payload)));
+}
+async function verifySession(value,secret,now=Date.now()){
+ const m=/^([0-9a-f-]{36})\.(\d{10})\.([0-9a-f]{64})$/.exec(value||'');
+ if(!m||Number(m[2])<=Math.floor(now/1000)||Number(m[2])>Math.floor(now/1000)+1800)return null;
+ const signature=Uint8Array.from(m[3].match(/../g),x=>parseInt(x,16));
+ return await crypto.subtle.verify('HMAC',await signingKey(secret),signature,enc.encode(m[1]+'.'+m[2]))?m[1]:null;
+}
+function configured(env){return env.GATEWAY_ENABLED==='true'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
+async function readBounded(request,max){
+ const declared=request.headers.get('content-length');if(declared&&Number(declared)>max)return null;
+ if(!request.body)return '';
+ const reader=request.body.getReader();let n=0;const chunks=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();return null}chunks.push(value)}}
+ finally{reader.releaseLock()}
+ const bytes=new Uint8Array(n);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length}return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+}
+async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
+ const path=new URL(request.url).pathname;
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env)});
+ if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
+ if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
+ if(!configured(env))return reply({error:'Gateway disabled'},503);
+ if(request.method==='GET'&&path==='/config')return reply({siteKey:env.TURNSTILE_SITE_KEY,action:ACTION});
+ if(request.method!=='POST'||(path!=='/session'&&!Object.hasOwn(UPSTREAMS,path)))return reply({error:'Not found'},404);
+ if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return reply({error:'Invalid content type'},415);
+ const ip=request.headers.get('CF-Connecting-IP');
+ if(!ip||ip.length>64)return reply({error:'Missing client IP'},403);
+ try{
+  if(!(await env.IP_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
+  if(path==='/session'){
+   const raw=await readBounded(request,4096);if(raw===null)return reply({error:'Request too large'},413);
+   let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
+   if(!data||Object.keys(data).join(',')!=='token'||typeof data.token!=='string'||!data.token||data.token.length>2048)return reply({error:'Invalid challenge'},400);
+   if(!(await env.SESSION_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
+   const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'error',signal:AbortSignal.timeout(12000)});
+   if(!check.ok)return reply({error:'Verification unavailable'},503);
+   const result=await check.json();
+   if(result.success!==true||result.hostname!==HOST||result.action!==ACTION)return reply({error:'Verification failed'},403);
+   return reply({session:await issueSession(env.SESSION_SECRET,now),expiresIn:1800});
+  }
+  const auth=request.headers.get('Authorization')||'';
+  const id=await verifySession(auth.startsWith('Bearer ')?auth.slice(7):'',env.SESSION_SECRET,now);
+  if(!id)return reply({error:'Session required or expired'},401);
+  if(!(await env.REQUEST_LIMIT.limit({key:id})).success)return reply({error:'Rate limit'},429);
+  const raw=await readBounded(request,16384);if(raw===null)return reply({error:'Request too large'},413);
+  try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400)}catch{return reply({error:'Invalid JSON'},400)}
+  const [url,secretName]=UPSTREAMS[path];
+  const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'error',signal:AbortSignal.timeout(95000)});
+  // Existing private workers validate the payload, enforce their own limits and preserve the retrieval pipeline.
+  if(!upstream.ok)return reply({error:'Upstream unavailable'},[429,502,503,504].includes(upstream.status)?upstream.status:502);
+  let data;try{data=await upstream.json()}catch{return reply({error:'Invalid upstream response'},502)}
+  return reply(data);
+ }catch{return reply({error:'Gateway unavailable'},503)}
+}
+export {handleGateway,issueSession,verifySession};
+export default {fetch: (request,env)=>handleGateway(request,env)};
