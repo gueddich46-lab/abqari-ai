@@ -21,6 +21,19 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 const SEMANTIC_ON=new URLSearchParams(location.search).get('ai-intent')==='1';
+const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
+let intentTokenInput=null;
+if(SEMANTIC_ON){
+ const label=document.createElement('label');label.style.cssText='display:block;margin:8px 0;color:var(--muted);font-size:12px';
+ label.textContent='رمز تجربة المحرك الجديد ';
+ intentTokenInput=document.createElement('input');intentTokenInput.type='password';intentTokenInput.autocomplete='off';intentTokenInput.placeholder='أدخل رمز التجربة فقط';intentTokenInput.setAttribute('aria-label','رمز تجربة المحرك الجديد');label.append(intentTokenInput);note.after(label);
+}
+function semanticPreviewFetch(url,opts){
+ if(url!==INTENT_PREVIEW_ENDPOINT+'/intent')throw Error('Unexpected intent destination');
+ const token=intentTokenInput?.value.trim()||'';
+ if(token.length<24)throw Error('أدخل رمز تجربة المحرك الجديد.');
+ return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
+}
 if(SEMANTIC_ON)note.textContent+=' • محرك فهم القصد التجريبي مفعّل؛ الأسئلة وسياقها تُرسل إلى خدمة الذكاء الاصطناعي.';
 // Explicit test opt-in only until the new server route has been deployed and verified.
 const AI_MEMORY_ON=new URLSearchParams(location.search).get('ai-memory')==='1';
@@ -100,7 +113,7 @@ if(SEMANTIC_ON){
  if(!ONLINE_OK){input.value='';bubble(value,'user');bubble('فهم السؤال التجريبي يحتاج اتصال HTTPS.','assistant');return}
  busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يفهم قصد السؤال…','assistant');let decision,error;
- try{decision=await requestSemanticIntent(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,API_ENDPOINT)}
+ try{decision=await requestSemanticIntent(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch)}
  catch(e){error=e}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
  if(error||decision?.route==='clarify'||!decision){
