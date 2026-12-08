@@ -38,3 +38,4 @@ jobs:
           node backend/browser-live-review.mjs --tafsir --semantic-review
           node backend/browser-live-review.mjs --tafsir --brain-review
           node backend/browser-live-review.mjs --tafsir --interface-review
+          node backend/browser-live-review.mjs --tafsir --interface-bare-review
