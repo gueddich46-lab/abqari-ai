@@ -50,4 +50,5 @@ const observer=new MutationObserver(records=>{for(const record of records)for(co
 observer.observe(messages,{childList:true});
 // Preserve a concise stop control and accessible labels when microphone state changes.
 const micLabel=document.getElementById('mic-label');if(micLabel)new MutationObserver(()=>{micButton.setAttribute('aria-label',micLabel.textContent==='إيقاف'?'إيقاف الميكروفون':'الميكروفون');micButton.setAttribute('aria-pressed',String(micLabel.textContent==='إيقاف'))}).observe(micLabel,{childList:true,subtree:true,characterData:true});
+root.classList.remove('abq-booting');
 })();
