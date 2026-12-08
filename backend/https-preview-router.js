@@ -22,11 +22,33 @@ const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثن
 let lastLocal=false,lastSurah=null,lastQuestion='';
 const SEMANTIC_ON=new URLSearchParams(location.search).get('ai-intent')==='1';
 const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
-let intentTokenInput=null;
+let intentTokenInput=null,intentCheck=null,intentStatus=null;
 if(SEMANTIC_ON){
- const label=document.createElement('label');label.style.cssText='display:block;margin:8px 0;color:var(--muted);font-size:12px';
- label.textContent='رمز تجربة المحرك الجديد ';
- intentTokenInput=document.createElement('input');intentTokenInput.type='password';intentTokenInput.autocomplete='off';intentTokenInput.placeholder='أدخل رمز التجربة فقط';intentTokenInput.setAttribute('aria-label','رمز تجربة المحرك الجديد');label.append(intentTokenInput);note.after(label);
+ const panel=document.createElement('section');panel.style.cssText='margin:12px 0;padding:14px;border:1px solid #9486dd66;border-radius:16px;box-sizing:border-box;max-width:100%';
+ const heading=document.createElement('strong');heading.textContent='محرك عبقري 5.0 — تجربة خاصة';
+ const label=document.createElement('label');label.style.cssText='display:block;margin:12px 0 6px;color:var(--muted);font-size:14px';label.textContent='رمز تجربة المحرك الجديد';
+ intentTokenInput=document.createElement('input');intentTokenInput.type='password';intentTokenInput.autocomplete='off';intentTokenInput.maxLength=256;intentTokenInput.placeholder='أدخل رمز INTENT_TOKEN فقط';intentTokenInput.setAttribute('aria-label','رمز تجربة المحرك الجديد');intentTokenInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:8px;min-width:0;font-size:16px';
+ label.append(intentTokenInput);
+ intentCheck=document.createElement('button');intentCheck.type='button';intentCheck.className='reply-listen';intentCheck.textContent='اختبار الاتصال بالمحرك الجديد';intentCheck.style.cssText='width:100%;justify-content:center;padding:12px;box-sizing:border-box;margin:10px 0';
+ intentStatus=document.createElement('p');intentStatus.id='intent-connection-status';intentStatus.setAttribute('role','status');intentStatus.style.cssText='font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0';
+ function report(message,ok=false){intentStatus.textContent=message;intentStatus.style.color=ok?'#86efac':'inherit'}
+ report('لم يتم اختبار الاتصال بعد.');
+ intentTokenInput.addEventListener('input',()=>report('لم يتم اختبار الرمز الحالي.'));
+ intentCheck.onclick=async()=>{
+  if(busy||ragChecking)return;
+  if(intentTokenInput.value.trim().length<24){report('أدخل رمز INTENT_TOKEN (24 حرفًا على الأقل).');return}
+  if(!ONLINE_OK){report('افتح صفحة التجربة عبر HTTPS.');return}
+  ragChecking=true;intentCheck.disabled=true;intentTokenInput.disabled=true;send.disabled=true;
+  report('جارٍ التحقق من الرمز واستجابة الذكاء الاصطناعي…');
+  try{
+   const result=await requestSemanticIntent('كم حاصل جمع 7 و5؟ أجب بالرقم فقط.',[],null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch);
+   const normalized=result.answer.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[\s*.‎‏]/g,'');
+   if(result.route==='general'&&normalized==='12')report('✓ الاتصال بالخادم ناجح\n✓ رمز الحماية مقبول\n✓ النموذج أجاب عن اختبار 7 + 5 بصورة صحيحة.\nيمكنك بدء المحادثة.',true);
+   else report('وصلت استجابة من الخادم، لكن النموذج لم يجتز سؤال الاختبار. لم يتم تأكيد نجاح الاتصال الكامل.');
+  }catch(e){report(e?.message||'تعذر الاتصال بالمحرك.')}
+  finally{ragChecking=false;intentCheck.disabled=false;intentTokenInput.disabled=false;send.disabled=false}
+ };
+ panel.append(heading,label,intentCheck,intentStatus);note.after(panel);
 }
 function semanticPreviewFetch(url,opts){
  if(url!==INTENT_PREVIEW_ENDPOINT+'/intent')throw Error('Unexpected intent destination');
