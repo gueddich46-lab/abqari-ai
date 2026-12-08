@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/abqari-6-6-gateway-review.html',gateway='https://abqari-gateway-review.gueddich46.workers.dev';
+const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/abqari-6-6-2-gateway-review.html',gateway='https://abqari-gateway-review.gueddich46.workers.dev';
 const html=fs.readFileSync('review-output/abqari-4-0-tafsir-review.html','utf8');
 const browser=await chromium.launch({headless:true});
 try{
