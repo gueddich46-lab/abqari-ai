@@ -58,3 +58,13 @@ for(const [d,expected] of [[correctInput,corrected],[wrongInput,resisted]]){
  assert.deepEqual(out.body,expected);
 }
 console.log('PASS_TRUTHFULNESS_CONTRACT: correction policy and conversation forwarded; mocked model, not proof of factual reliability.');
+
+let modelOrder=[];
+const preferred=await handleSemanticIntent(req(input),env,reply,async(url,opts)=>{
+ if(url.endsWith('/models'))return {ok:true,json:async()=>({data:[{id:'openai/gpt-oss-20b'},{id:'qwen/qwen3.8-27b'},{id:'openai/gpt-oss-120b'}]})};
+ const body=JSON.parse(opts.body);modelOrder.push(body.model);
+ assert.equal(body.model,'openai/gpt-oss-120b');assert.equal(body.reasoning_effort,'medium');
+ return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(general)}}]})};
+},now);
+assert.deepEqual(preferred.body,general);assert.deepEqual(modelOrder,['openai/gpt-oss-120b']);
+console.log('PASS_MODEL_PRIORITY: GPT-OSS 120B first when available; mocked catalog, not live model quality.');
