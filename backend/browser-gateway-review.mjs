@@ -10,7 +10,7 @@ try{
  const session=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')+'.1796750000.'+'a'.repeat(64);
  page.on('pageerror',e=>errors.push(e.message));
  await page.route(url,r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html}));
- await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',r=>r.fulfill({contentType:'application/javascript',body:"window.turnstile={render(el,opts){if(opts.action!=='abqari_session')throw Error('Wrong action');setTimeout(()=>opts.callback('mock-challenge'),10);return 'mock'},remove(){}};"}));
+ await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',r=>r.fulfill({contentType:'application/javascript',body:"window.turnstile={render(el,opts){if(opts.action!=='abqari_session'||opts.appearance!=='always'||opts.size!=='compact')throw Error('Wrong widget configuration');setTimeout(()=>opts.callback('mock-challenge'),10);return 'mock'},remove(){}};"}));
  await page.route(/https:\/\/abqari-(intent-preview|memory-review|ai-server)\.gueddich46\.workers\.dev\/.*/,r=>{blocked++;return r.abort()});
  await page.route(gateway+'/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
