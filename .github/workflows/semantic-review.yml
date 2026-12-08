@@ -1,7 +1,7 @@
 name: Test Abqari semantic review (no deployment)
 on:
   push:
-    branches: [abqari-v4-semantic-review]
+    branches: [abqari-v4-semantic-review, abqari-v5-unified-review]
   workflow_dispatch:
 permissions:
   contents: read
