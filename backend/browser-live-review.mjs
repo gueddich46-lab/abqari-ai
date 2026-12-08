@@ -21,11 +21,14 @@ await page.route(endpoint+'/**',async route=>{
  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization'}});return}
  calls.push(req.postDataJSON());
  if(semanticReview){
-  assert.equal((await req.allHeaders()).authorization,'Bearer '+'test'.repeat(8));
+  const auth=(await req.allHeaders()).authorization;
+  if(auth==='Bearer '+'wrong'.repeat(6)){await route.fulfill({status:401,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'Unauthorized'})});return}
+  assert.equal(auth,'Bearer '+'test'.repeat(8));
   assert.equal(new URL(req.url()).pathname,'/intent');
   const body=calls.at(-1);
   let decision;
-  if(body.question==='من هو مؤسس فيسبوك؟')decision={route:'general',query:'',answer:'مارك زوكربيرغ.'};
+  if(body.question==='كم حاصل جمع 7 و5؟ أجب بالرقم فقط.'){assert.deepEqual(body.history,[]);decision={route:'general',query:'',answer:'١٢'}}
+  else if(body.question==='من هو مؤسس فيسبوك؟')decision={route:'general',query:'',answer:'مارك زوكربيرغ.'};
   else if(body.question==='متى ولد؟'){assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');decision={route:'general',query:'',answer:'ولد في 14 مايو 1984.'}}
   else if(body.question==='كم عمره اليوم؟'){assert.match(body.history.at(-1).content,/1984/);decision={route:'general',query:'',answer:'عمره 42 سنة.'}}
   else if(body.question==='كم عدد آيات القرآن الكريم؟')decision={route:'religious',query:'كم عدد آيات القرآن الكريم',answer:''};
@@ -102,7 +105,14 @@ try{
   checked++;console.log('UI PASS',q);
  }
  if(semanticReview){
-  await page.getByLabel('رمز تجربة المحرك الجديد').fill('test'.repeat(8));
+  const token=page.getByLabel('رمز تجربة المحرك الجديد');
+  const check=page.getByRole('button',{name:'اختبار الاتصال بالمحرك الجديد'});
+  const status=page.locator('#intent-connection-status');
+  await check.click();assert.match(await status.innerText(),/24/);assert.equal(calls.length,0);
+  await token.fill('wrong'.repeat(6));await check.click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await status.innerText(),/401/);
+  await token.fill('test'.repeat(8));assert.match(await status.innerText(),/لم يتم اختبار/);
+  await check.click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await status.innerText(),/الاتصال بالخادم ناجح/);assert.match(await status.innerText(),/النموذج أجاب/);
+  assert.equal(await page.locator('#messages .user').count(),0);
   await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
   await ask('متى ولد؟',/1984/);
   await ask('كم عمره اليوم؟',/42/);
@@ -114,7 +124,7 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
   assert.match(await page.locator('#messages .assistant').last().innerText(),/غير متاح/);
   assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/الذاكرة المحلية|متن الحديث/);
-  assert.equal(calls.length,6);assert.deepEqual(errors,[]);
+  assert.equal(calls.length,8);assert.deepEqual(errors,[]);
   console.log('PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
   await browser.close();process.exit(0);
  }
