@@ -23,7 +23,7 @@ async function verifySession(value,secret,now=Date.now()){
  const signature=Uint8Array.from(m[3].match(/../g),x=>parseInt(x,16));
  return await crypto.subtle.verify('HMAC',await signingKey(secret),signature,enc.encode(m[1]+'.'+m[2]))?m[1]:null;
 }
-function ready(env){return typeof env.TRIAL_BUDGET?.idFromName==='function'&&typeof env.TRIAL_BUDGET?.get==='function'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
+function ready(env){return typeof env.INTENT_SERVICE?.fetch==='function'&&typeof env.MEMORY_SERVICE?.fetch==='function'&&typeof env.TRIAL_BUDGET?.idFromName==='function'&&typeof env.TRIAL_BUDGET?.get==='function'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
 function configured(env){return env.GATEWAY_ENABLED==='true'&&ready(env)}
 
 // One persistent global budget, shared by all locations, IPs and sessions.
@@ -75,7 +75,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v5',budget,signing});
+  return reply({...base,probe:'v6',budget,signing,transport:'service-binding'});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -127,9 +127,16 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400)}catch{return reply({error:'Invalid JSON'},400)}
   stage='budget-forward';if(!await reserveTrial(env,'forward'))return reply({error:'Trial limit reached'},429);
   const [url,secretName]=UPSTREAMS[path];
-  stage='upstream';const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'manual',signal:AbortSignal.timeout(95000)});
+  stage='upstream';
+  const service=path==='/memory-rag'?env.MEMORY_SERVICE:env.INTENT_SERVICE;
+  const upstream=await service.fetch(new Request(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'manual'}));
   // Existing private workers validate the payload, enforce their own limits and preserve the retrieval pipeline.
-  if(!upstream.ok)return reply({error:'Upstream unavailable'},[429,502,503,504].includes(upstream.status)?upstream.status:502);
+  if(!upstream.ok){
+   let providerStatus=null;
+   try{const detail=await upstream.json();if(Number.isInteger(detail?.providerStatus)&&detail.providerStatus>=400&&detail.providerStatus<=599)providerStatus=detail.providerStatus}catch{}
+   console.warn('gateway-upstream-v6',path,upstream.status,providerStatus);
+   return reply({error:'Upstream unavailable'},[429,502,503,504].includes(upstream.status)?upstream.status:502);
+  }
   let data;try{data=await upstream.json()}catch{return reply({error:'Invalid upstream response'},502)}
   return reply(data);
  }catch(e){console.warn('gateway-stage',stage,e instanceof Error?e.name:'Error');return reply({error:stage==='turnstile'?'Verification unavailable':'Gateway unavailable',stage},503)}
