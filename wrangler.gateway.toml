@@ -1,0 +1,28 @@
+name = "abqari-gateway-review"
+main = "backend/gateway-worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+GATEWAY_ENABLED = "false"
+
+[[ratelimits]]
+name = "SESSION_LIMIT"
+namespace_id = "512051"
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+[[ratelimits]]
+name = "IP_LIMIT"
+namespace_id = "512052"
+  [ratelimits.simple]
+  limit = 15
+  period = 60
+
+[[ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "512053"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
