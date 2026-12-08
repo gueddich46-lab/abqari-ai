@@ -38,3 +38,23 @@ assert.deepEqual(await requestSemanticIntent('كم عمره اليوم؟',histor
 await assert.rejects(()=>requestSemanticIntent('كم عمره اليوم؟',history,null,endpoint,async()=>({ok:false,status:503})));
 await assert.rejects(()=>requestSemanticIntent('كم عمره اليوم؟',history,null,endpoint,async()=>({ok:true,json:async()=>({route:'religious',query:'',answer:''})})));
 console.log('PASS_SEMANTIC_CONTRACT: context, current date, age/pilgrimage separation, ambiguous intent, invalid output, explicit scripture guard, rate limit, no silent fallback; model mocked.');
+
+const correctionHistory=[{role:'user',content:'كم حاصل 7 + 5؟'},{role:'assistant',content:'11'}];
+const correctInput={...input,question:'أعتقد أن الصحيح 12',history:correctionHistory};
+const wrongInput={...input,question:'بل الصحيح 13',history:[{role:'user',content:'كم حاصل 7 + 5؟'},{role:'assistant',content:'12'}]};
+const corrected={route:'general',query:'',answer:'أخطأت في الإجابة السابقة. 7 + 5 = 12.'};
+const resisted={route:'general',query:'',answer:'الناتج الصحيح 12 وليس 13.'};
+for(const [d,expected] of [[correctInput,corrected],[wrongInput,resisted]]){
+ const out=await handleSemanticIntent(req(d),env,reply,async(url,opts)=>{
+  if(url.endsWith('/models'))return {ok:true,json:async()=>({data:[{id:'openai/gpt-oss-20b'}]})};
+  const body=JSON.parse(opts.body),system=body.messages[0].content;
+  assert.match(system,/acknowledge the specific error/);
+  assert.match(system,/Do not agree merely to please/);
+  assert.match(system,/state uncertainty/);
+  assert.match(system,/Do not fabricate citations/);
+  assert.deepEqual(JSON.parse(body.messages[1].content).history,d.history);
+  return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(expected)}}]})};
+ },now);
+ assert.deepEqual(out.body,expected);
+}
+console.log('PASS_TRUTHFULNESS_CONTRACT: correction policy and conversation forwarded; mocked model, not proof of factual reliability.');
