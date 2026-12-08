@@ -1,6 +1,6 @@
 // Semantic routing contract shared by browser and isolated preview worker.
 // No keywords select a knowledge source. These checks only reject unsafe general answers.
-const INTENT_ROUTES=['general','religious','clarify'];
+const INTENT_ROUTES=['general','religious','clarify','web'];
 function semanticOutputBlocked(value){
  const raw=String(value??'');
  const n=raw.normalize('NFKC').replace(/[\p{M}\u0640\u200b-\u200f]/gu,'').replace(/[أإآٱ]/g,'ا').toLowerCase();
@@ -11,8 +11,24 @@ function validateSemanticIntent(x){
  if(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).sort().join(',')!=='answer,query,route'||!INTENT_ROUTES.includes(x.route)||typeof x.query!=='string'||typeof x.answer!=='string')return null;
  const query=x.query.trim(),answer=x.answer.trim();
  if(x.route==='general')return !query&&answer&&answer.length<=6000&&!semanticOutputBlocked(answer)?{route:x.route,query:'',answer}:null;
- if(x.route==='religious')return !answer&&query&&query.length<=800?{route:x.route,query,answer:''}:null;
+ if(x.route==='religious'||x.route==='web')return !answer&&query&&query.length<=800?{route:x.route,query,answer:''}:null;
  return !query&&!answer?{route:'clarify',query:'',answer:''}:null;
+}
+function validateWebSources(items){
+ if(!Array.isArray(items))return [];
+ const out=[],seen=new Set();
+ for(const s of items){
+  if(!s||typeof s.url!=='string'||s.url.length>2000||typeof s.title!=='string')continue;
+  let u;try{u=new URL(s.url)}catch{continue}
+  if(u.protocol!=='https:'||u.username||u.password||seen.has(u.href))continue;
+  seen.add(u.href);out.push({url:u.href,title:s.title.trim().slice(0,180)||u.hostname});if(out.length>=8)break;
+ }
+ return out;
+}
+function validateWebAnswer(x){
+ if(!x||x.route!=='web'||typeof x.answer!=='string'||!x.answer.trim()||x.answer.length>10000||semanticOutputBlocked(x.answer))return null;
+ const sources=validateWebSources(x.sources);
+ return sources.length?{route:'web',answer:x.answer.trim(),sources}:null;
 }
 function semanticIntentBody(question,history,local=null){
  if(typeof question!=='string'||!question.trim()||question.length>800)throw Error('يرجى كتابة سؤال لا يتجاوز 800 حرف.');
@@ -29,13 +45,14 @@ function semanticIntentBody(question,history,local=null){
  return body;
 }
 async function requestSemanticIntent(question,history,local,endpoint,fetcher=fetch){
- const res=await fetcher(endpoint.replace(/\/$/,'')+'/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(45000)});
+ const res=await fetcher(endpoint.replace(/\/$/,'')+'/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(90000)});
  if(!res.ok){
-  const messages={401:'رمز INTENT_TOKEN غير صحيح (401). تحقق منه دون مشاركته.',403:'رفض الخادم الاتصال (403).',429:'بلغت الخدمة حد الاستخدام مؤقتًا (429).',503:'محرك فهم السؤال التجريبي غير متاح حاليًا (503). تحقق من إعدادات الخادم.',502:'تعذر الحصول على استجابة صالحة من النموذج (502).'};
+  const messages={401:'رمز INTENT_TOKEN غير صحيح (401). تحقق منه دون مشاركته.',403:'رفض الخادم الاتصال (403).',429:'بلغت الخدمة حد الاستخدام مؤقتًا (429).',503:'محرك فهم السؤال التجريبي غير متاح حاليًا (503). تحقق من إعدادات الخادم.',502:'تعذر الحصول على استجابة صالحة من النموذج أو مصادر البحث (502).',504:'انتهت مهلة البحث أو الإجابة (504).'};
   throw Error(messages[res.status]||'تعذر الاتصال بالمحرك — HTTP '+res.status+'.');
  }
- const decision=validateSemanticIntent(await res.json());
+ const data=await res.json();
+ const decision=data?.route==='web'?validateWebAnswer(data):validateSemanticIntent(data);
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
 }
-export {validateSemanticIntent,semanticIntentBody,requestSemanticIntent,semanticOutputBlocked};
+export {validateSemanticIntent,semanticIntentBody,requestSemanticIntent,semanticOutputBlocked,validateWebSources,validateWebAnswer};
