@@ -1,7 +1,7 @@
 name: Test automatic Abqari connection (no deployment)
 on:
   push:
-    branches: [abqari-gateway-client-review]
+    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,4 +24,5 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
           node backend/browser-gateway-review.mjs
+          node backend/browser-gateway-review.mjs --fast
           node backend/browser-live-review.mjs --tafsir --interface-bare-review
