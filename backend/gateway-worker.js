@@ -23,7 +23,8 @@ async function verifySession(value,secret,now=Date.now()){
  const signature=Uint8Array.from(m[3].match(/../g),x=>parseInt(x,16));
  return await crypto.subtle.verify('HMAC',await signingKey(secret),signature,enc.encode(m[1]+'.'+m[2]))?m[1]:null;
 }
-function configured(env){return env.GATEWAY_ENABLED==='true'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
+function ready(env){return ['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
+function configured(env){return env.GATEWAY_ENABLED==='true'&&ready(env)}
 async function readBounded(request,max){
  const declared=request.headers.get('content-length');if(declared&&Number(declared)>max)return null;
  if(!request.body)return '';
@@ -34,7 +35,7 @@ async function readBounded(request,max){
 }
 async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
  const path=new URL(request.url).pathname;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env)});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env),ready:ready(env),enabled:env.GATEWAY_ENABLED==='true'});
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(!configured(env))return reply({error:'Gateway disabled'},503);
