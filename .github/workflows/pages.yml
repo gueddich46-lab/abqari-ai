@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 23f4990a9351c5b7d3feb9abffdb8b3d76c11366
+          ref: fccbf62dbf92433f75a7cddf7317e8821423b4e2
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -121,6 +121,7 @@ jobs:
                       assert b'abq-answer-actions' in body
                       assert b'abq-fixed' in body
                       assert b'FIXED_INTERFACE_RELEASE' in body
+                      assert b'abq-startup' in body
                       assert b'abqari-intent-preview.gueddich46.workers.dev' in body
                       assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
