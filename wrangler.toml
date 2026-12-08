@@ -2,6 +2,7 @@ name = "abqari-gateway-review"
 main = "backend/gateway-worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+keep_vars = true
 
 [vars]
 GATEWAY_ENABLED = "false"
