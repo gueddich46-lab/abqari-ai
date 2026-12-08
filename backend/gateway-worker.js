@@ -32,6 +32,11 @@ export class GatewayTrialBudget {
  constructor(state){this.storage=state.storage}
  async fetch(request){
   const path=new URL(request.url).pathname;
+  if(request.method==='GET'&&path==='/inspect'){
+   const data=await this.storage.get('trial-v1');
+   const usable=!data||(Date.now()-data.started<30*60*1000&&data.sessions<8&&data.forwards<30);
+   return new Response(null,{status:usable?204:429});
+  }
   if(request.method!=='POST'||!['/session','/forward'].includes(path))return new Response(null,{status:404});
   const kind=path==='/session'?'sessions':'forwards';
   const cap=kind==='sessions'?8:30;
@@ -60,9 +65,18 @@ async function readBounded(request,max){
  finally{reader.releaseLock()}
  const bytes=new Uint8Array(n);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length}return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
-async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
+async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...args),now=Date.now()){
  const path=new URL(request.url).pathname;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env),ready:ready(env),enabled:env.GATEWAY_ENABLED==='true',limitedTrial:true});
+ if(request.method==='GET'&&path==='/health'){
+  const base={service:'abqari-gateway-review',configured:configured(env),ready:ready(env),enabled:env.GATEWAY_ENABLED==='true',limitedTrial:true};
+  if(new URL(request.url).searchParams.get('probe')!=='1')return reply(base);
+  if(!ready(env))return reply({...base,probe:'not-ready'});
+  // Read-only probe: never reserves a session, forwards a request or returns credentials.
+  let budget='unavailable',signing=false;
+  try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
+  try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
+  return reply({...base,probe:'v2',budget,signing});
+ }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(!configured(env))return reply({error:'Gateway disabled'},503);
@@ -71,34 +85,35 @@ async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return reply({error:'Invalid content type'},415);
  const ip=request.headers.get('CF-Connecting-IP');
  if(!ip||ip.length>64)return reply({error:'Missing client IP'},403);
+ let stage='ip-limit';
  try{
   if(!(await env.IP_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
   if(path==='/session'){
-   const raw=await readBounded(request,4096);if(raw===null)return reply({error:'Request too large'},413);
+   stage='read-challenge';const raw=await readBounded(request,4096);if(raw===null)return reply({error:'Request too large'},413);
    let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
    if(!data||Object.keys(data).join(',')!=='token'||typeof data.token!=='string'||!data.token||data.token.length>2048)return reply({error:'Invalid challenge'},400);
-   if(!(await env.SESSION_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
-   const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'error',signal:AbortSignal.timeout(12000)});
+   stage='session-limit';if(!(await env.SESSION_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
+   stage='turnstile';const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'error',signal:AbortSignal.timeout(12000)});
    if(!check.ok)return reply({error:'Verification unavailable'},503);
    const result=await check.json();
    if(result.success!==true||result.hostname!==HOST||result.action!==ACTION)return reply({error:'Verification failed'},403);
-   if(!await reserveTrial(env,'session'))return reply({error:'Trial limit reached'},429);
-   return reply({session:await issueSession(env.SESSION_SECRET,now),expiresIn:1800});
+   stage='budget-session';if(!await reserveTrial(env,'session'))return reply({error:'Trial limit reached'},429);
+   stage='signing';return reply({session:await issueSession(env.SESSION_SECRET,now),expiresIn:1800});
   }
-  const auth=request.headers.get('Authorization')||'';
+  stage='verify-session';const auth=request.headers.get('Authorization')||'';
   const id=await verifySession(auth.startsWith('Bearer ')?auth.slice(7):'',env.SESSION_SECRET,now);
   if(!id)return reply({error:'Session required or expired'},401);
-  if(!(await env.REQUEST_LIMIT.limit({key:id})).success)return reply({error:'Rate limit'},429);
-  const raw=await readBounded(request,16384);if(raw===null)return reply({error:'Request too large'},413);
+  stage='request-limit';if(!(await env.REQUEST_LIMIT.limit({key:id})).success)return reply({error:'Rate limit'},429);
+  stage='read-request';const raw=await readBounded(request,16384);if(raw===null)return reply({error:'Request too large'},413);
   try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400)}catch{return reply({error:'Invalid JSON'},400)}
-  if(!await reserveTrial(env,'forward'))return reply({error:'Trial limit reached'},429);
+  stage='budget-forward';if(!await reserveTrial(env,'forward'))return reply({error:'Trial limit reached'},429);
   const [url,secretName]=UPSTREAMS[path];
-  const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'error',signal:AbortSignal.timeout(95000)});
+  stage='upstream';const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'error',signal:AbortSignal.timeout(95000)});
   // Existing private workers validate the payload, enforce their own limits and preserve the retrieval pipeline.
   if(!upstream.ok)return reply({error:'Upstream unavailable'},[429,502,503,504].includes(upstream.status)?upstream.status:502);
   let data;try{data=await upstream.json()}catch{return reply({error:'Invalid upstream response'},502)}
   return reply(data);
- }catch{return reply({error:'Gateway unavailable'},503)}
+ }catch(e){console.warn('gateway-stage',stage,e instanceof Error?e.name:'Error');return reply({error:stage==='turnstile'?'Verification unavailable':'Gateway unavailable',stage},503)}
 }
 export {handleGateway,issueSession,verifySession};
 export default {fetch: (request,env)=>handleGateway(request,env)};
