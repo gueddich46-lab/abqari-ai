@@ -12,7 +12,9 @@ const upstream=async(url,opts)=>{
  assert.equal(opts.headers.Authorization,'Bearer '+(url.endsWith('/memory-rag')?env.MEMORY_TOKEN:env.INTENT_TOKEN));assert.equal(opts.headers.Origin,origin);
  return Response.json({route:'general',answer:'test'});
 };
-const run=(req,e=env,f=upstream)=>handleGateway(req,e,f,now);
+let bindingHits=[];
+const bind=(name,f)=>({fetch:async r=>{bindingHits.push(name+new URL(r.url).pathname);return f(r.url,{method:r.method,headers:{Authorization:r.headers.get('Authorization'),Origin:r.headers.get('Origin')},body:await r.text(),redirect:r.redirect})}});
+const run=(req,e=env,f=upstream)=>handleGateway(req,{INTENT_SERVICE:bind('intent',f),MEMORY_SERVICE:bind('memory',f),...e},f,now);
 assert.equal((await run(request('/brain',{}))).status,401);assert.equal(hits.length,0);
 assert.equal((await run(request('/session',{token:'bad'}))).status,403);
 assert.equal((await run(request('/session',{token:'pass'}),{...env,GATEWAY_ENABLED:'false'})).status,503);
@@ -22,6 +24,10 @@ assert.equal((await run(request('/session',{token:'pass'}),env,async()=>Response
 const issued=await run(request('/session',{token:'pass'}));assert.equal(issued.status,200);const {session}=await issued.json();assert.ok(await verifySession(session,env.SESSION_SECRET,now));assert.equal(await verifySession(session,env.SESSION_SECRET,now+1801000),null);
 const invalid=session.slice(0,-1)+(session.endsWith('0')?'1':'0');assert.equal((await run(request('/brain',{},invalid))).status,401);
 for(const path of ['/brain','/brain-explain','/memory-rag']){const result=await run(request(path,{question:'test'},session));assert.equal(result.status,200);const body=await result.text();assert.ok(!body.includes(env.INTENT_TOKEN)&&!body.includes(env.MEMORY_TOKEN))}
+assert.deepEqual(bindingHits.slice(-3),['intent/brain','intent/brain-explain','memory/memory-rag']);
+const noPublicFallback=await handleGateway(request('/brain',{},session),{...env,INTENT_SERVICE:bind('intent',upstream),MEMORY_SERVICE:bind('memory',upstream)},async()=>{throw Error('Public fetch must not be used for upstream')},now);
+assert.equal(noPublicFallback.status,200);
+assert.equal((await run(request('/brain',{},session),{...env,INTENT_SERVICE:undefined})).status,503);
 assert.equal((await run(request('/brain',{x:'x'.repeat(17000)},session))).status,413);
 assert.equal((await run(request('/brain',{},session),{...env,REQUEST_LIMIT:deny})).status,429);
 assert.equal((await run(request('/session',{token:'pass'}),{...env,SESSION_LIMIT:deny})).status,429);
@@ -49,7 +55,7 @@ assert.equal((await trial.fetch(new Request('https://budget.internal/inspect')))
 const persisted=new GatewayTrialBudget({storage});assert.equal((await persisted.fetch(new Request('https://budget.internal/forward',{method:'POST'}))).status,429);
 store.set('trial-v1',{started:Date.now()-1800001,sessions:1,forwards:1});assert.equal((await reserve('forward')).status,429);
 const probe=await (await run(new Request('https://gateway.invalid/health?probe=1'))).json();
-assert.equal(probe.probe,'v5');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
+assert.equal(probe.probe,'v6');assert.equal(probe.transport,'service-binding');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
 const broken={idFromName:()=> 'trial',get:()=>({fetch:async()=>{throw Error('private fake test data')}})};
 const failure=await run(request('/session',{token:'pass'}),{...env,TRIAL_BUDGET:broken});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Gateway unavailable',stage:'budget-session'});
 const failure2=await run(request('/session',{token:'pass'}),env,async()=>{throw Error('private fake test data')});assert.equal(failure2.status,503);assert.deepEqual(await failure2.json(),{error:'Verification unavailable',stage:'turnstile'});
