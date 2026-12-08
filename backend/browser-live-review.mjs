@@ -9,7 +9,7 @@ let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
-const url=origin+'/abqari-ai/internal-test.html'+(semanticReview?'?ai-intent=1':explainReview?'?ai-memory=1&ai-answer=1':'');
+const url=origin+'/abqari-ai/internal-test.html'+(semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint=semanticReview?'https://abqari-intent-preview.gueddich46.workers.dev':'https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -32,6 +32,9 @@ await page.route(endpoint+'/**',async route=>{
   else if(body.question==='متى ولد؟'){assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');decision={route:'general',query:'',answer:'ولد في 14 مايو 1984.'}}
   else if(body.question==='كم عمره اليوم؟'){assert.match(body.history.at(-1).content,/1984/);decision={route:'general',query:'',answer:'عمره 42 سنة.'}}
   else if(body.question==='كم عدد آيات القرآن الكريم؟')decision={route:'religious',query:'كم عدد آيات القرآن الكريم',answer:''};
+  else if(body.question==='ماذا يعلمنا القرآن عن الصبر؟')decision={route:'religious',query:'آيات عن الصبر',answer:''};
+  else if(body.question==='ابحث في الإنترنت عن مواقع تتحدث عن الذرة'){assert.match(body.history.at(-2).content,/الصبر/);decision={route:'web',answer:'مصدر علمي عن تركيب الذرة.',sources:[{title:'مصدر تجريبي',url:'https://example.org/atom'}]}}
+  else if(body.question==='ماذا يعلمنا القرآن عن موضوع غير متاح؟')decision={route:'religious',query:body.question,answer:''};
   else if(body.question==='كيف يعمل الحاسوب؟'){assert.ok(body.local);decision={route:'general',query:'',answer:'يعمل بواسطة المعالج والذاكرة.'}}
   else{await route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'offline'})});return}
   await route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify(decision)});return;
@@ -55,12 +58,13 @@ await page.route(endpoint+'/**',async route=>{
  await route.fulfill({status:response.status,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:await response.text()});
  }catch(e){await route.abort();}
 });
-if(explainReview){
+if(explainReview||semanticReview){
  await page.route('https://abqari-memory-review.gueddich46.workers.dev/**',async route=>{
   const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Content-Type':'application/json'};
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
   const body=route.request().postDataJSON();calls.push(body);
   assert.equal((await route.request().allHeaders())['authorization'],'Bearer '+'test'.repeat(8));
+  if(semanticReview&&body.stage==='plan'){assert.match(body.question,/ماذا يعلمنا القرآن/);if(body.question.includes('غير متاح')){await route.fulfill({status:429,headers,body:JSON.stringify({error:'Rate limit'})});return}}
   const output=body.stage==='plan'?{op:'search',surah:null,ayah:null,scope:'quran',terms:['الصبر','الثبات']}:body.stage==='select'?{ids:[body.candidates[0].id]}:{points:[{text:'تجربة شرح موجز مرتبط بمقطع من المصدر.',ids:[body.candidates[0].id]}]};
   await route.fulfill({status:200,headers,body:JSON.stringify(output)});
  });
@@ -124,7 +128,19 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
   assert.match(await page.locator('#messages .assistant').last().innerText(),/غير متاح/);
   assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/الذاكرة المحلية|متن الحديث/);
-  assert.equal(calls.length,8);assert.deepEqual(errors,[]);
+  assert.equal(calls.length,8);
+  await page.getByText('تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة',{exact:true}).click();
+  await page.getByLabel('رمز تجربة الذاكرة').fill('test'.repeat(8));
+  await ask('ماذا يعلمنا القرآن عن الصبر؟',/شرح موجز من المصادر/);
+  assert.deepEqual(calls.slice(-3).map(x=>x.stage),['plan','select','explain']);
+  assert.equal(calls.at(-3).question,'ماذا يعلمنا القرآن عن الصبر؟');
+  await ask('ابحث في الإنترنت عن مواقع تتحدث عن الذرة',/نتيجة البحث في الإنترنت/);
+  assert.equal(await page.locator('#messages .assistant').last().locator('a').getAttribute('href'),'https://example.org/atom');
+  await page.locator('#prompt').fill('ماذا يعلمنا القرآن عن موضوع غير متاح؟');
+  await page.locator('#form button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
+  assert.match(await page.locator('#messages .assistant').last().innerText(),/429/);
+  assert.deepEqual(errors,[]);
   console.log('PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
   await browser.close();process.exit(0);
  }
