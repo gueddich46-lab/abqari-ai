@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 0bad2ef16b8d0f3af37339f1ad5ae169f7588ac3
+          ref: 4956897a964233ad7fc3f892817f7393bed55e3a
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -60,21 +60,22 @@ jobs:
           node backend/browser-live-review.mjs --tafsir --interface-bare-review
       - name: Persist separate explanatory review page
         run: |
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-4-responsive-review.html
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-5-clear-review.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- abqari-6-4-responsive-review.html
+          git add -- abqari-6-5-clear-review.html
           if ! git diff --cached --quiet; then
-            git commit -m "Persist separate Abqari 6.4 responsive keyboard review"
+            git commit -m "Persist separate Abqari 6.5 clear answer review"
             git push origin HEAD:main
           fi
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
-          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-4-responsive-review.html"
-          test -s "$RUNNER_TEMP/abqari-site/abqari-6-4-responsive-review.html"
+          cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-5-clear-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-5-clear-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
+          cmp abqari-6-4-responsive-review.html "$RUNNER_TEMP/abqari-site/abqari-6-4-responsive-review.html"
           cmp abqari-6-3-floating-review.html "$RUNNER_TEMP/abqari-site/abqari-6-3-floating-review.html"
           cmp abqari-6-2-interface-review.html "$RUNNER_TEMP/abqari-site/abqari-6-2-interface-review.html"
           cmp abqari-6-1-polish-review.html "$RUNNER_TEMP/abqari-site/abqari-6-1-polish-review.html"
@@ -97,7 +98,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,json,time,hashlib,pathlib,os
-          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-4-responsive-review.html'
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-5-clear-review.html'
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
               try:
