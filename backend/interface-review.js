@@ -10,21 +10,22 @@ window.addEventListener('resize',resize);window.visualViewport?.addEventListener
 new MutationObserver(sync).observe(chat,{attributes:true,attributeFilter:['hidden']});sync();
 // Keep the original pose changes, but stop upward breathing motion and page scrolling.
 const expand=document.getElementById('expand-chat');
-if(expand){expand.hidden=true;}
+if(expand){expand.hidden=true;expand.style.display='none';}
 const sendButton=chat.querySelector('button[type=submit]');
 for(const node of [...sendButton.childNodes])if(node.nodeType===3)node.remove();
 sendButton.setAttribute('aria-label','إرسال');sendButton.title='إرسال';
 const micButton=document.getElementById('abq-mic');micButton.setAttribute('aria-label','الميكروفون');micButton.title='الميكروفون';
 // Move lengthy connection setup out of the main screen, retaining notices in its dialog.
-const note=chat.querySelector('.religious-notice'),dialog=document.createElement('dialog');dialog.className='abq-connection-dialog';
+const note=document.querySelector('.religious-notice'),dialog=document.createElement('dialog');dialog.className='abq-connection-dialog';
 const title=document.createElement('h3');title.textContent='إعدادات الاتصال';
 const close=document.createElement('button');close.type='button';close.className='abq-close';close.textContent='إغلاق';close.onclick=()=>dialog.close();dialog.append(close,title);
 if(note){const panels=[];let item=note.nextElementSibling;while(item&&item!==shell&&item.tagName!=='SCRIPT'){if(item.tagName==='DETAILS'||item.querySelector('#intent-connection-status'))panels.push(item);else break;item=item.nextElementSibling}dialog.append(note,...panels)}
+const voice=dock.querySelector('.voice-settings');if(voice)dialog.append(voice);
 const privacy=document.createElement('p');privacy.style.cssText='font-size:11px;line-height:1.5;color:var(--muted)';privacy.textContent='تُرسل الأسئلة وسياقها إلى خدمة الذكاء الاصطناعي. لا تدخل بيانات حساسة. المصادر الدينية للمراجعة العلمية.';dialog.append(privacy);
 document.body.append(dialog);
 const open=document.createElement('button');open.type='button';open.className='abq-connection-open';open.textContent='إعدادات الاتصال';open.onclick=()=>dialog.showModal();shell.querySelector('.conversation-heading').append(open);
 const paths={copy:'<rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h2"/>',up:'<path d="M7 10v10H4V10h3Zm0 0 5-7c2-1 3 1 2 4l-1 3h6a2 2 0 0 1 2 2l-2 6a3 3 0 0 1-3 2H7"/>',down:'<path d="M7 14V4H4v10h3Zm0 0 5 7c2 1 3-1 2-4l-1-3h6a2 2 0 0 0 2-2l-2-6a3 3 0 0 0-3-2H7"/>',audio:'<path d="M11 5 6 9H3v6h3l5 4V5zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-4m-6 8 6 4"/>',more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'};
-function getText(box,includeLinks=false){const copy=box.cloneNode(true);copy.querySelectorAll('.abq-answer-actions,.reply-listen,button').forEach(x=>x.remove());let text=copy.textContent.trim();if(includeLinks){const links=[...box.querySelectorAll('a[href^="https:"]')].map(a=>a.href);if(links.length)text+='\n\n'+[...new Set(links)].join('\n')}return text}
+function getText(box,includeLinks=false){const copy=box.cloneNode(true);copy.querySelectorAll('.abq-answer-actions,.reply-listen,button').forEach(x=>x.remove());copy.querySelectorAll('p,h3,li,th,td,section,summary').forEach(x=>x.append(document.createTextNode('\n')));let text=copy.textContent.trim();if(includeLinks){const links=[...box.querySelectorAll('a[href^="https:"]')].map(a=>a.href);if(links.length)text+='\n\n'+[...new Set(links)].join('\n')}return text}
 function toolbar(box){
  if(box.querySelector('.abq-answer-actions')||!box.textContent.trim()||/^(عبقري يفهم قصد السؤال|عبقري يحلل السؤال|عبقري يبحث عن المقصود|عبقري يفكر)/.test(box.textContent))return;
  const read=box.querySelector('.reply-listen[aria-label="استمع إلى هذه الإجابة"]');
@@ -47,4 +48,6 @@ function toolbar(box){
 const initial=messages.querySelector('.assistant');
 const observer=new MutationObserver(records=>{for(const record of records)for(const item of record.addedNodes){if(item.nodeType===1&&item!==initial&&item.matches('.bubble.assistant'))toolbar(item)}});
 observer.observe(messages,{childList:true});
+// Preserve a concise stop control and accessible labels when microphone state changes.
+const micLabel=document.getElementById('mic-label');if(micLabel)new MutationObserver(()=>{micButton.setAttribute('aria-label',micLabel.textContent==='إيقاف'?'إيقاف الميكروفون':'الميكروفون');micButton.setAttribute('aria-pressed',String(micLabel.textContent==='إيقاف'))}).observe(micLabel,{childList:true,subtree:true,characterData:true});
 })();
