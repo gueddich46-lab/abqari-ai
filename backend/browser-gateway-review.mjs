@@ -6,7 +6,7 @@ const html=fs.readFileSync('review-output/abqari-4-0-tafsir-review.html','utf8')
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const calls=[],errors=[];let sessions=0,expired=false,disabled=false,blocked=0;
+ const calls=[],errors=[];let sessions=0,expired=false,disabled=false,blocked=0,sessionDown=false;
  const session=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')+'.1796750000.'+'a'.repeat(64);
  page.on('pageerror',e=>errors.push(e.message));
  await page.route(url,r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html}));
@@ -18,7 +18,7 @@ try{
   const respond=(body,status=200)=>route.fulfill({status,headers,body:JSON.stringify(body)});
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
   if(path==='/config')return disabled?respond({error:'Gateway disabled'},503):respond({siteKey:'mock-site-key',action:'abqari_session'});
-  if(path==='/session'){assert.deepEqual(req.postDataJSON(),{token:'mock-challenge'});sessions++;return respond({session:session(sessions),expiresIn:1800})}
+  if(path==='/session'){assert.deepEqual(req.postDataJSON(),{token:'mock-challenge'});if(sessionDown)return respond({error:'Gateway unavailable'},503);sessions++;return respond({session:session(sessions),expiresIn:1800})}
   assert.equal((await req.allHeaders()).authorization,'Bearer '+session(sessions));
   const body=req.postDataJSON();calls.push({path,body});
   if(expired){expired=false;return respond({error:'Expired'},401)}
@@ -38,7 +38,8 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled,{},{timeout:30000});
   assert.match(await page.locator('#messages .assistant').last().innerText(),pattern);
  }
- disabled=true;await ask('اختبار الاتصال',/بوابة الاتصال غير متاحة/);assert.equal(sessions,0);assert.equal(calls.length,0);
+ disabled=true;await ask('اختبار الاتصال',/جلب الإعدادات \(HTTP 503\).*البوابة معطلة/);assert.equal(sessions,0);assert.equal(calls.length,0);
+ disabled=false;sessionDown=true;await ask('اختبار الجلسة',/إنشاء الجلسة \(HTTP 503\).*خلل داخلي/);assert.equal(sessions,0);assert.equal(calls.length,0);sessionDown=false;
  disabled=false;await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);assert.equal(sessions,1);
  expired=true;await ask('متى ولد؟',/1984/);assert.equal(sessions,2);
  const start=calls.length;await ask('ماذا يعلمنا القرآن عن الصبر؟',/شرح موجز من المصادر/);
