@@ -31,6 +31,7 @@ await page.route(endpoint+'/**',async route=>{
   assert.equal(path,brainReview?'/brain':'/intent');
   let decision;
   if(body.question==='كم حاصل جمع 7 و5؟ أجب بالرقم فقط.'){assert.deepEqual(body.history,[]);decision={route:'general',query:'',answer:'١٢'}}
+  else if(body.question==='اختبار تنسيق الإجابة')decision={route:'general',query:'',answer:'## مقارنة\n**عنوان واضح**\n| العنصر | القيمة |\n| --- | --- |\n| اختبار | 42 |\n- أولًا\n- ثانيًا\n<img src=x onerror=alert(1)>'};
   else if(body.question==='من طورك؟')decision={route:'general',query:'',answer:'طور تطبيق عبقري بشير قديش.'};
   else if(body.question==='سوف أسألك على الصبر')decision={route:'general',query:'',answer:'تفضل، اسألني.'};
   else if(body.question==='من هو مؤسس فيسبوك؟')decision={route:'general',query:'',answer:'مارك زوكربيرغ.'};
@@ -142,6 +143,7 @@ try{
   assert.equal(calls.at(-3).question,'ماذا يعلمنا القرآن عن الصبر؟');
   await ask('ابحث في الإنترنت عن مواقع تتحدث عن الذرة',/نتيجة البحث في الإنترنت/);
   assert.equal(await page.locator('#messages .assistant').last().locator('a').getAttribute('href'),'https://example.org/atom');
+  if(brainReview){const reply=page.locator('#messages .assistant').last();assert.equal(await reply.locator('.brain-source').count(),1);assert.match(await reply.innerText(),/example\.org/);assert.match(await reply.innerText(),/مصادر البحث/);await ask('اختبار تنسيق الإجابة',/عنوان واضح/);const formatted=page.locator('#messages .assistant').last();assert.equal(await formatted.locator('table th').count(),2);assert.equal(await formatted.locator('table td').count(),2);assert.equal(await formatted.locator('ul li').count(),2);assert.equal(await formatted.locator('img').count(),0);assert.doesNotMatch(await formatted.innerText(),/\*\*|\| ---/);}
   await page.locator('#prompt').fill('ماذا يعلمنا القرآن عن موضوع غير متاح؟');
   await page.locator('#form button[type=submit]').click();
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
