@@ -35,3 +35,11 @@ class_name = "GatewayTrialBudget"
 [[migrations]]
 tag = "trial-v1"
 new_sqlite_classes = ["GatewayTrialBudget"]
+
+[[services]]
+binding = "INTENT_SERVICE"
+service = "abqari-intent-preview"
+
+[[services]]
+binding = "MEMORY_SERVICE"
+service = "abqari-memory-review"
