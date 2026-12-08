@@ -1,4 +1,16 @@
-name = "abqari-ai-server"
-main = "backend/worker.js"
+name = "abqari-intent-preview"
+main = "backend/intent-preview-entry.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+
+[vars]
+INTENT_ENABLED = "true"
+INTENT_MODEL = "openai/gpt-oss-120b"
+
+[[ratelimits]]
+name = "INTENT_LIMITER"
+namespace_id = "512041"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
