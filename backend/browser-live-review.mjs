@@ -4,13 +4,14 @@ import fs from 'node:fs';
 const withTafsir=process.argv.includes('--tafsir');
 const localOnly=process.argv.includes('--local-only');
 const contextReview=process.argv.includes('--context-review');
-const brainReview=process.argv.includes('--brain-review');
+const interfaceReview=process.argv.includes('--interface-review');
+const brainReview=interfaceReview||process.argv.includes('--brain-review');
 const semanticReview=brainReview||process.argv.includes('--semantic-review');
 let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
-const url=origin+'/abqari-ai/internal-test.html'+(brainReview?'?ai-brain=1&ai-memory=1&ai-answer=1':semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
+const url=origin+'/abqari-ai/internal-test.html'+(interfaceReview?'?ai-brain=1&ai-memory=1&ai-answer=1&ai-ui=1':brainReview?'?ai-brain=1&ai-memory=1&ai-answer=1':semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint=semanticReview?'https://abqari-intent-preview.gueddich46.workers.dev':'https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -115,6 +116,7 @@ try{
   checked++;console.log('UI PASS',q);
  }
  if(semanticReview){
+  if(interfaceReview)await page.getByRole('button',{name:'إعدادات الاتصال'}).click();
   const token=page.getByLabel('رمز تجربة المحرك الجديد');
   const check=page.getByRole('button',{name:'اختبار الاتصال بالمحرك الجديد'});
   const status=page.locator('#intent-connection-status');
@@ -123,6 +125,7 @@ try{
   await token.fill('test'.repeat(8));assert.match(await status.innerText(),/لم يتم اختبار/);
   await check.click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await status.innerText(),/الاتصال بالخادم ناجح/);assert.match(await status.innerText(),/النموذج أجاب/);
   assert.equal(await page.locator('#messages .user').count(),0);
+  if(interfaceReview)await page.getByRole('button',{name:'إغلاق',exact:true}).click();
   await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
   await ask('متى ولد؟',/1984/);
   await ask('كم عمره اليوم؟',/42/);
@@ -135,8 +138,10 @@ try{
   assert.match(await page.locator('#messages .assistant').last().innerText(),/غير متاح/);
   assert.doesNotMatch(await page.locator('#messages .assistant').last().innerText(),/الذاكرة المحلية|متن الحديث/);
   assert.equal(calls.length,8);
+  if(interfaceReview)await page.getByRole('button',{name:'إعدادات الاتصال'}).click();
   await page.getByText('تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة',{exact:true}).click();
   await page.getByLabel('رمز تجربة الذاكرة').fill('test'.repeat(8));
+  if(interfaceReview)await page.getByRole('button',{name:'إغلاق',exact:true}).click();
   if(brainReview){const before=calls.length;await ask('من طورك؟',/بشير قديش/);await ask('سوف أسألك على الصبر',/تفضل/);assert.equal(calls.length,before+2);assert.ok(calls.slice(-2).every(x=>!x.stage));}
   await ask('ماذا يعلمنا القرآن عن الصبر؟',/شرح موجز من المصادر/);
   if(brainReview){assert.deepEqual(calls.slice(-3,-1).map(x=>x.stage),['plan','select']);assert.ok(calls.at(-1).candidates);assert.match(await page.locator('#messages .assistant').last().innerText(),/العقل الرئيسي/)}else assert.deepEqual(calls.slice(-3).map(x=>x.stage),['plan','select','explain']);
@@ -148,6 +153,16 @@ try{
   await page.locator('#form button[type=submit]').click();
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
   assert.match(await page.locator('#messages .assistant').last().innerText(),/429/);
+  if(interfaceReview){
+   await ask('من أنت؟',/أنا عبقري AI \(Abqari AI\)، تطبيق محادثة طوّره بشير قديش\./,true);
+   const last=page.locator('#messages .assistant').last();assert.equal(await last.locator('.abq-answer-actions>button').count(),6);
+   await last.getByRole('button',{name:'أعجبني',exact:true}).click();assert.equal(await last.getByRole('button',{name:'أعجبني',exact:true}).getAttribute('aria-pressed'),'true');
+   await last.getByRole('button',{name:'لم يعجبني',exact:true}).click();assert.equal(await last.getByRole('button',{name:'أعجبني',exact:true}).getAttribute('aria-pressed'),'false');
+   await last.getByRole('button',{name:'المزيد',exact:true}).click();assert.ok(await last.getByRole('button',{name:'نسخ مع المصادر'}).isVisible());
+   const layout=await page.evaluate(()=>{const a=document.getElementById('avatar-stage'),m=document.getElementById('messages'),before=a.getBoundingClientRect().top;m.scrollTop=0;const y=a.getBoundingClientRect().top;return {before,y,scroll:m.scrollHeight>m.clientHeight,height:m.clientHeight,overflow:getComputedStyle(m).overflowY,body:window.scrollY}});assert.equal(layout.before,layout.y);assert.equal(layout.overflow,'auto');assert.ok(layout.scroll&&layout.height>100);assert.equal(layout.body,0);
+   assert.equal(await page.locator('#mic-label').isVisible(),false);assert.equal(await page.locator('#form button[type=submit]').innerText(),'');
+   console.log('PASS_FIXED_INTERFACE: independent chat scrolling, six answer actions, session rating, concise identity; mocked API.');
+  }
   assert.deepEqual(errors,[]);
   console.log(brainReview?'PASS_BRAIN_UI: direct chat, identity, future question, secondary selection, primary explanation, web result; mocked provider.':'PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
   await browser.close();process.exit(0);
