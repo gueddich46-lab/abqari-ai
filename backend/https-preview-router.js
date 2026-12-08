@@ -21,10 +21,10 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
-const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear|6-gateway)-review\.html$/.test(location.pathname);
+const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear|6(?:-2)?-gateway)-review\.html$/.test(location.pathname);
 const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
-const GATEWAY_ON=/\/abqari-6-6-gateway-review\.html$/.test(location.pathname);
+const GATEWAY_ON=/\/abqari-6-6-2-gateway-review\.html$/.test(location.pathname);
 const GATEWAY_ENDPOINT='https://abqari-gateway-review.gueddich46.workers.dev';
 const gateway=GATEWAY_ON?createAbqariGatewayClient(GATEWAY_ENDPOINT,document.querySelector('.conversation-heading')):null;
 const INTENT_PREVIEW_ENDPOINT=GATEWAY_ON?GATEWAY_ENDPOINT:'https://abqari-intent-preview.gueddich46.workers.dev';
