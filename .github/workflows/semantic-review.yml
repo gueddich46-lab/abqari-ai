@@ -1,7 +1,7 @@
 name: Test Abqari semantic review (no deployment)
 on:
   push:
-    branches: [abqari-v4-semantic-review, abqari-v5-unified-review, abqari-v6-brain-review, abqari-v6-polish-review]
+    branches: [abqari-v4-semantic-review, abqari-v5-unified-review, abqari-v6-brain-review, abqari-v6-polish-review, abqari-v6-interface-review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +13,7 @@ jobs:
       - name: Unit and contract tests
         run: |
           node --check backend/https-preview-router.js
+          node --check backend/interface-review.js
           node backend/semantic-intent.test.mjs
           node backend/brain.test.mjs
           node backend/context-guard.test.mjs
@@ -36,3 +37,4 @@ jobs:
           node backend/browser-live-review.mjs --tafsir --context-review
           node backend/browser-live-review.mjs --tafsir --semantic-review
           node backend/browser-live-review.mjs --tafsir --brain-review
+          node backend/browser-live-review.mjs --tafsir --interface-review
