@@ -10,7 +10,7 @@ const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.ht
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
 const url=origin+'/abqari-ai/internal-test.html'+(semanticReview?'?ai-intent=1':explainReview?'?ai-memory=1&ai-answer=1':'');
-const endpoint='https://abqari-ai-server.gueddich46.workers.dev';
+const endpoint=semanticReview?'https://abqari-intent-preview.gueddich46.workers.dev':'https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 const errors=[];const calls=[];let checked=0;const uiChecks=[];
@@ -18,9 +18,10 @@ page.on('pageerror',e=>errors.push(e.message));
 await page.route(url,r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html}));
 await page.route(endpoint+'/**',async route=>{
  const req=route.request();
- if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}});return}
+ if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization'}});return}
  calls.push(req.postDataJSON());
  if(semanticReview){
+  assert.equal((await req.allHeaders()).authorization,'Bearer '+'test'.repeat(8));
   assert.equal(new URL(req.url()).pathname,'/intent');
   const body=calls.at(-1);
   let decision;
@@ -101,6 +102,7 @@ try{
   checked++;console.log('UI PASS',q);
  }
  if(semanticReview){
+  await page.getByLabel('رمز تجربة المحرك الجديد').fill('test'.repeat(8));
   await ask('من هو مؤسس فيسبوك؟',/مارك زوكربيرغ/);
   await ask('متى ولد؟',/1984/);
   await ask('كم عمره اليوم؟',/42/);
