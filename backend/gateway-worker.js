@@ -75,7 +75,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v2',budget,signing});
+  return reply({...base,probe:'v3',budget,signing});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -93,8 +93,8 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
    let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
    if(!data||Object.keys(data).join(',')!=='token'||typeof data.token!=='string'||!data.token||data.token.length>2048)return reply({error:'Invalid challenge'},400);
    stage='session-limit';if(!(await env.SESSION_LIMIT.limit({key:ip})).success)return reply({error:'Rate limit'},429);
-   stage='turnstile';const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'error',signal:AbortSignal.timeout(12000)});
-   if(!check.ok)return reply({error:'Verification unavailable'},503);
+   stage='turnstile';const check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:data.token,remoteip:ip}),redirect:'manual',signal:AbortSignal.timeout(12000)});
+   if(!check.ok){console.warn('gateway-turnstile-http',check.status);return reply({error:'Verification unavailable'},503);}
    const result=await check.json();
    if(result.success!==true||result.hostname!==HOST||result.action!==ACTION)return reply({error:'Verification failed'},403);
    stage='budget-session';if(!await reserveTrial(env,'session'))return reply({error:'Trial limit reached'},429);
@@ -108,7 +108,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400)}catch{return reply({error:'Invalid JSON'},400)}
   stage='budget-forward';if(!await reserveTrial(env,'forward'))return reply({error:'Trial limit reached'},429);
   const [url,secretName]=UPSTREAMS[path];
-  stage='upstream';const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'error',signal:AbortSignal.timeout(95000)});
+  stage='upstream';const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'manual',signal:AbortSignal.timeout(95000)});
   // Existing private workers validate the payload, enforce their own limits and preserve the retrieval pipeline.
   if(!upstream.ok)return reply({error:'Upstream unavailable'},[429,502,503,504].includes(upstream.status)?upstream.status:502);
   let data;try{data=await upstream.json()}catch{return reply({error:'Invalid upstream response'},502)}
