@@ -1,7 +1,7 @@
 name: Test Abqari gateway (no deployment)
 on:
   push:
-    branches: [abqari-gateway-review]
+    branches: [abqari-gateway-review, abqari-gateway-limited-test]
   workflow_dispatch:
 permissions:
   contents: read
