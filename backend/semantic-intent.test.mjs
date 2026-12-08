@@ -68,3 +68,24 @@ const preferred=await handleSemanticIntent(req(input),env,reply,async(url,opts)=
 },now);
 assert.deepEqual(preferred.body,general);assert.deepEqual(modelOrder,['openai/gpt-oss-120b']);
 console.log('PASS_MODEL_PRIORITY: GPT-OSS 120B first when available; mocked catalog, not live model quality.');
+
+const webInput={...input,question:'ابحث في الإنترنت عن الذرة',local:{question:'ماذا يعلمنا القرآن عن الصبر؟',surah:null}};
+const webPlan={route:'web',query:'مواقع علمية تشرح الذرة',answer:''};
+const webResult={route:'web',answer:'مواقع علمية تشرح تركيب الذرة.',sources:[{url:'https://example.org/atom',title:'مصدر تجريبي'}]};
+async function webMock(withSources=true){
+ let stages=[];
+ const result=await handleSemanticIntent(req(webInput),env,reply,async(url,opts)=>{
+  if(url.endsWith('/models'))return {ok:true,json:async()=>({data:[{id:'openai/gpt-oss-120b'}]})};
+  const body=JSON.parse(opts.body);
+  if(body.response_format){stages.push('route');assert.match(body.messages[0].content,/newest message has priority/);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(webPlan)}}]})}}
+  stages.push('search');assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.tool_choice,'required');assert.equal(body.response_format,undefined);
+  return {ok:true,json:async()=>({choices:[{message:{content:webResult.answer,executed_tools:withSources?[{type:'browser_search',browser_results:[...webResult.sources,{url:'javascript:alert(1)',title:'unsafe'}]}]:[]}}]})};
+ },now);
+ assert.deepEqual(stages,['route','search']);
+ return result;
+}
+assert.deepEqual((await webMock()).body,webResult);
+assert.equal((await webMock(false)).status,502);
+assert.deepEqual(await requestSemanticIntent(webInput.question,history,webInput.local,endpoint,async()=>({ok:true,json:async()=>webResult})),webResult);
+await assert.rejects(()=>requestSemanticIntent(webInput.question,history,webInput.local,endpoint,async()=>({ok:true,json:async()=>webPlan})));
+console.log('PASS_WEB_CONTRACT: distinct tool request, metadata-only HTTPS sources, no invented links or success without sources; mocked provider.');
