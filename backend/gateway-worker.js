@@ -23,8 +23,35 @@ async function verifySession(value,secret,now=Date.now()){
  const signature=Uint8Array.from(m[3].match(/../g),x=>parseInt(x,16));
  return await crypto.subtle.verify('HMAC',await signingKey(secret),signature,enc.encode(m[1]+'.'+m[2]))?m[1]:null;
 }
-function ready(env){return ['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
+function ready(env){return typeof env.TRIAL_BUDGET?.idFromName==='function'&&typeof env.TRIAL_BUDGET?.get==='function'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
 function configured(env){return env.GATEWAY_ENABLED==='true'&&ready(env)}
+
+// One persistent global budget, shared by all locations, IPs and sessions.
+// No public reset. A new test requires an explicit reviewed code change.
+export class GatewayTrialBudget {
+ constructor(state){this.storage=state.storage}
+ async fetch(request){
+  const path=new URL(request.url).pathname;
+  if(request.method!=='POST'||!['/session','/forward'].includes(path))return new Response(null,{status:404});
+  const kind=path==='/session'?'sessions':'forwards';
+  const cap=kind==='sessions'?8:30;
+  const allowed=await this.storage.transaction(async tx=>{
+   const now=Date.now();
+   const data=await tx.get('trial-v1')||{started:now,sessions:0,forwards:0};
+   if(now-data.started>=30*60*1000||data[kind]>=cap)return false;
+   data[kind]++;await tx.put('trial-v1',data);return true;
+  });
+  return new Response(null,{status:allowed?204:429});
+ }
+}
+async function reserveTrial(env,kind){
+ const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));
+ const res=await stub.fetch('https://budget.internal/'+kind,{method:'POST'});
+ if(res.status===204)return true;
+ if(res.status===429)return false;
+ throw Error('Trial budget unavailable');
+}
+
 async function readBounded(request,max){
  const declared=request.headers.get('content-length');if(declared&&Number(declared)>max)return null;
  if(!request.body)return '';
@@ -35,7 +62,7 @@ async function readBounded(request,max){
 }
 async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
  const path=new URL(request.url).pathname;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env),ready:ready(env),enabled:env.GATEWAY_ENABLED==='true'});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-gateway-review',configured:configured(env),ready:ready(env),enabled:env.GATEWAY_ENABLED==='true',limitedTrial:true});
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(!configured(env))return reply({error:'Gateway disabled'},503);
@@ -55,6 +82,7 @@ async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
    if(!check.ok)return reply({error:'Verification unavailable'},503);
    const result=await check.json();
    if(result.success!==true||result.hostname!==HOST||result.action!==ACTION)return reply({error:'Verification failed'},403);
+   if(!await reserveTrial(env,'session'))return reply({error:'Trial limit reached'},429);
    return reply({session:await issueSession(env.SESSION_SECRET,now),expiresIn:1800});
   }
   const auth=request.headers.get('Authorization')||'';
@@ -63,6 +91,7 @@ async function handleGateway(request,env,fetcher=fetch,now=Date.now()){
   if(!(await env.REQUEST_LIMIT.limit({key:id})).success)return reply({error:'Rate limit'},429);
   const raw=await readBounded(request,16384);if(raw===null)return reply({error:'Request too large'},413);
   try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400)}catch{return reply({error:'Invalid JSON'},400)}
+  if(!await reserveTrial(env,'forward'))return reply({error:'Trial limit reached'},429);
   const [url,secretName]=UPSTREAMS[path];
   const upstream=await fetcher(url,{method:'POST',headers:{Origin:ORIGIN,'Content-Type':'application/json',Authorization:'Bearer '+env[secretName]},body:raw,redirect:'error',signal:AbortSignal.timeout(95000)});
   // Existing private workers validate the payload, enforce their own limits and preserve the retrieval pipeline.
