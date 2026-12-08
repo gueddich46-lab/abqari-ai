@@ -20,12 +20,13 @@ note.style.cssText='font-size:11px;line-height:1.6;color:var(--muted);padding:4p
 const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|التواضع|الشكر|الاخلاص|الاحسان|العفو|التسامح|بر الوالدين|حسن الخلق|صلة الرحم|التوكل|الرفق|الغضب';
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
-const SEMANTIC_ON=new URLSearchParams(location.search).get('ai-intent')==='1';
+const BRAIN_ON=new URLSearchParams(location.search).get('ai-brain')==='1';
+const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
 const INTENT_PREVIEW_ENDPOINT='https://abqari-intent-preview.gueddich46.workers.dev';
 let intentTokenInput=null,intentCheck=null,intentStatus=null;
 if(SEMANTIC_ON){
  const panel=document.createElement('section');panel.style.cssText='margin:12px 0;padding:14px;border:1px solid #9486dd66;border-radius:16px;box-sizing:border-box;max-width:100%';
- const heading=document.createElement('strong');heading.textContent='محرك عبقري 5.0 — تجربة خاصة';
+ const heading=document.createElement('strong');heading.textContent=BRAIN_ON?'عبقري 6.0 — العقل الرئيسي':'محرك عبقري 5.0 — تجربة خاصة';
  const label=document.createElement('label');label.style.cssText='display:block;margin:12px 0 6px;color:var(--muted);font-size:14px';label.textContent='رمز تجربة المحرك الجديد';
  intentTokenInput=document.createElement('input');intentTokenInput.type='password';intentTokenInput.autocomplete='off';intentTokenInput.maxLength=256;intentTokenInput.placeholder='أدخل رمز INTENT_TOKEN فقط';intentTokenInput.setAttribute('aria-label','رمز تجربة المحرك الجديد');intentTokenInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:8px;min-width:0;font-size:16px';
  label.append(intentTokenInput);
@@ -41,7 +42,7 @@ if(SEMANTIC_ON){
   ragChecking=true;intentCheck.disabled=true;intentTokenInput.disabled=true;send.disabled=true;
   report('جارٍ التحقق من الرمز واستجابة الذكاء الاصطناعي…');
   try{
-   const result=await requestSemanticIntent('كم حاصل جمع 7 و5؟ أجب بالرقم فقط.',[],null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch);
+   const result=await (BRAIN_ON?requestBrain:requestSemanticIntent)('كم حاصل جمع 7 و5؟ أجب بالرقم فقط.',[],null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch);
    const normalized=result.answer.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[\s*.‎‏]/g,'');
    if(result.route==='general'&&normalized==='12')report('✓ الاتصال بالخادم ناجح\n✓ رمز الحماية مقبول\n✓ النموذج أجاب عن اختبار 7 + 5 بصورة صحيحة.\nيمكنك بدء المحادثة.',true);
    else report('وصلت استجابة من الخادم، لكن النموذج لم يجتز سؤال الاختبار. لم يتم تأكيد نجاح الاتصال الكامل.');
@@ -51,7 +52,7 @@ if(SEMANTIC_ON){
  panel.append(heading,label,intentCheck,intentStatus);note.after(panel);
 }
 function semanticPreviewFetch(url,opts){
- if(url!==INTENT_PREVIEW_ENDPOINT+'/intent')throw Error('Unexpected intent destination');
+ if(!['/intent','/brain','/brain-explain'].some(path=>url===INTENT_PREVIEW_ENDPOINT+path))throw Error('Unexpected intent destination');
  const token=intentTokenInput?.value.trim()||'';
  if(token.length<24)throw Error('أدخل رمز تجربة المحرك الجديد.');
  return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
@@ -124,9 +125,9 @@ function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;inpu
 function hold(value,reason=''){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(reason||'لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
 form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const identity=identityAnswer(hadith.normalize(value));
-if(identity){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble(identity,'assistant');attachReadButton(box,identity);box.scrollIntoView({block:'start'});return}
+if(identity&&!BRAIN_ON){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble(identity,'assistant');attachReadButton(box,identity);box.scrollIntoView({block:'start'});return}
 const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?: ورحمه الله(?: وبركاته)?)?$/u,'__hello__');
-if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
+if(!BRAIN_ON&&(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting))){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
 }
 let lookupValue=value,r,ragFailure='',ragStage='';
@@ -135,7 +136,7 @@ if(SEMANTIC_ON){
  if(!ONLINE_OK){input.value='';bubble(value,'user');bubble('فهم السؤال التجريبي يحتاج اتصال HTTPS.','assistant');return}
  busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يفهم قصد السؤال…','assistant');let decision,error;
- try{decision=await requestSemanticIntent(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch)}
+ try{decision=await (BRAIN_ON?requestBrain:requestSemanticIntent)(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch)}
  catch(e){error=e}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
  if(error||decision?.route==='clarify'||!decision){
@@ -161,10 +162,11 @@ if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['ho
  const question=SEMANTIC_ON?value:lookupValue;
  // The rewritten query may lose the user's goal. For follow-ups, carry it only as bounded context, not as the question.
  const context=SEMANTIC_ON?[previousQuestion,lookupValue!==value?lookupValue:''].filter(Boolean).join(' — ').slice(0,800):previousQuestion;
- let planned=await requestRagEvidence(question,SEMANTIC_ON?null:lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,context,report,AI_ANSWER_ON);
+ let planned=await requestRagEvidence(question,SEMANTIC_ON?null:lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,context,report,AI_ANSWER_ON&&!BRAIN_ON);
  if(!planned&&SEMANTIC_ON&&lookupValue!==value&&['clarify','no-candidates','no-selection'].includes(ragStage)){
-  planned=await requestRagEvidence(lookupValue,null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',report,AI_ANSWER_ON);
+  planned=await requestRagEvidence(lookupValue,null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',report,AI_ANSWER_ON&&!BRAIN_ON);
  }
+ if(planned&&BRAIN_ON&&planned.type==='rag-evidence'&&AI_ANSWER_ON){try{setRagStatus('المحرك الرئيسي يصوغ الإجابة من الأدلة…');planned.found.explanation=await requestBrainExplanation(value,planned.found,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch);setRagStatus('نجح شرح الأدلة بالمحرك الرئيسي.')}catch(e){setRagStatus(e.message+' — تعرض الأدلة الأصلية دون شرح إضافي.')}}
  if(planned)r=planned;else ragFailure=({clarify:'لم يحدد محرك الذاكرة المقصود من السؤال. هل يمكنك توضيحه؟','no-candidates':'لم يعثر البحث على مقاطع مناسبة من المصادر المحلية.','no-selection':'وجد البحث مقاطع، لكن لم يستطع المحرك تأكيد ملاءمتها للسؤال.','invalid-plan':'أعاد محرك الذاكرة خطة استرجاع غير صالحة.','invalid-selection':'أعاد محرك الذاكرة اختيارًا غير صالح.'})[ragStage]||'تعذر استرجاع أدلة موثقة لهذا السؤال.';
  if(!planned)setRagStatus(ragFailure);
  }catch(e){ragFailure=ragErrorMessage(e);setRagStatus(ragFailure);}
