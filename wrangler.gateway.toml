@@ -27,3 +27,11 @@ namespace_id = "512053"
   [ratelimits.simple]
   limit = 10
   period = 60
+
+[[durable_objects.bindings]]
+name = "TRIAL_BUDGET"
+class_name = "GatewayTrialBudget"
+
+[[migrations]]
+tag = "trial-v1"
+new_sqlite_classes = ["GatewayTrialBudget"]
