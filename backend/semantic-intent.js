@@ -55,4 +55,27 @@ async function requestSemanticIntent(question,history,local,endpoint,fetcher=fet
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
 }
+async function requestBrain(question,history,local,endpoint,fetcher=fetch){
+ const res=await fetcher(endpoint+'/brain',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(90000)});
+ if(!res.ok){
+  let detail={};try{detail=await res.json()}catch{}
+  const messages={401:'رمز INTENT_TOKEN غير صحيح (401).',403:'رفض الخادم الاتصال (403).',429:'بلغت الخدمة حد الاستخدام مؤقتًا (429).',503:'المحرك الرئيسي غير متاح (503).',504:'انتهت مهلة الاتصال (504).'};
+  const provider=Number.isInteger(detail.providerStatus)?' — رمز مزود الخدمة '+detail.providerStatus:'';
+  throw Error(messages[res.status]||(detail.stage==='web'?'تعذر البحث في الإنترنت':'تعذر الحصول على إجابة من المحرك الرئيسي')+' ('+res.status+')'+provider+'.');
+ }
+ const d=await res.json();
+ if(d?.route==='general'&&typeof d.answer==='string'&&d.answer.trim()&&d.answer.length<=6000&&!/[﴿﴾]|قال الله تعالى|قال رسول الله|قال النبي صلى الله/u.test(d.answer))return {route:'general',query:'',answer:d.answer.trim()};
+ if(d?.route==='web'&&typeof d.answer==='string'&&d.answer.trim()&&d.answer.length<=10000){const sources=validateWebSources(d.sources);if(sources.length)return {route:'web',answer:d.answer.trim(),sources}}
+ if(d?.route==='religious'){const plan=validateSemanticIntent(d);if(plan)return plan}
+ throw Error('استجابة غير صالحة من المحرك الرئيسي.');
+}
+async function requestBrainExplanation(question,found,endpoint,fetcher=fetch){
+ const candidates=found.results.map(d=>({id:evidenceId(d),text:(d.kind==='tafsir'?d.row.translation:d.row.explanation||d.row.hadeeth).slice(0,600)}));
+ const res=await fetcher(endpoint+'/brain-explain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,candidates}),signal:AbortSignal.timeout(35000)});
+ if(!res.ok)throw Error('لم ينجح المحرك الرئيسي في شرح الأدلة ('+res.status+').');
+ const points=validateRagExplanation(await res.json(),candidates.map(x=>x.id));
+ if(!points)throw Error('لم ينجح التحقق من شرح الأدلة.');
+ return points;
+}
+
 export {validateSemanticIntent,semanticIntentBody,requestSemanticIntent,semanticOutputBlocked,validateWebSources,validateWebAnswer};
