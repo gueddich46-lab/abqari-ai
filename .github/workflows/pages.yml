@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: 3102794038d98c75bec81b09c6eb840950637d95
+          ref: 23f4990a9351c5b7d3feb9abffdb8b3d76c11366
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
@@ -57,6 +57,7 @@ jobs:
           node backend/browser-live-review.mjs --tafsir --semantic-review
           node backend/browser-live-review.mjs --tafsir --brain-review
           node backend/browser-live-review.mjs --tafsir --interface-review
+          node backend/browser-live-review.mjs --tafsir --interface-bare-review
       - name: Persist separate explanatory review page
         run: |
           cp _preview-build/review-output/abqari-4-0-tafsir-review.html abqari-6-2-interface-review.html
@@ -98,7 +99,7 @@ jobs:
           expected=hashlib.sha256(pathlib.Path('_preview-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
           for attempt in range(12):
               try:
-                  url=page+'?v=620&ai-brain=1&ai-memory=1&ai-answer=1&ai-ui=1&verify='+str(time.time_ns())
+                  url=page+'?verify='+str(time.time_ns())
                   req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/4.0.7'})
                   with urllib.request.urlopen(req,timeout=20) as r:
                       body=r.read(25_000_000)
@@ -119,6 +120,7 @@ jobs:
                       assert b'function showBrainSources' in body
                       assert b'abq-answer-actions' in body
                       assert b'abq-fixed' in body
+                      assert b'FIXED_INTERFACE_RELEASE' in body
                       assert b'abqari-intent-preview.gueddich46.workers.dev' in body
                       assert b'abqari-memory-review.gueddich46.workers.dev' in body
                   print('HTTPS preview served successfully')
