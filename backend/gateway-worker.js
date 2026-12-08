@@ -75,7 +75,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v4',budget,signing});
+  return reply({...base,probe:'v5',budget,signing});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -100,7 +100,13 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
    let check,result;
    try{
     check=await fetcher(VERIFY,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form.toString(),redirect:'manual',signal:controller.signal});
-    if(!check.ok){console.warn('gateway-turnstile-http-v4',check.status);return reply({error:'Verification unavailable'},503)}
+    if(!check.ok){
+     const known=new Set(['missing-input-secret','invalid-input-secret','missing-input-response','invalid-input-response','bad-request','timeout-or-duplicate','internal-error']);
+     let codes=[];let format='non-json';
+     try{const body=await check.json();format='json';if(Array.isArray(body?.['error-codes']))codes=body['error-codes'].filter(c=>known.has(c));}catch{}
+     console.warn('gateway-turnstile-http-v5',check.status,format,codes.join(',')||'unclassified');
+     return reply({error:codes.some(c=>['invalid-input-response','missing-input-response','timeout-or-duplicate'].includes(c))?'Verification failed':'Verification unavailable'},codes.some(c=>['invalid-input-response','missing-input-response','timeout-or-duplicate'].includes(c))?403:503)
+    }
     result=await check.json();
    }catch(e){
     const msg=String(e?.message||'');
