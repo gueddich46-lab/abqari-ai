@@ -29,7 +29,7 @@ function semanticIntentBody(question,history,local=null){
  return body;
 }
 async function requestSemanticIntent(question,history,local,endpoint,fetcher=fetch){
- const res=await fetcher(endpoint.replace(/\/$/,'')+'/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(30000)});
+ const res=await fetcher(endpoint.replace(/\/$/,'')+'/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(45000)});
  if(!res.ok)throw Error(res.status===429?'بلغت الخدمة حد الاستخدام مؤقتًا.':'محرك فهم السؤال التجريبي غير متاح حاليًا.');
  const decision=validateSemanticIntent(await res.json());
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
