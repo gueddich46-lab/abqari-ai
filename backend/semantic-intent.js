@@ -20,8 +20,12 @@ function validateWebSources(items){
  for(const s of items){
   if(!s||typeof s.url!=='string'||s.url.length>2000||typeof s.title!=='string')continue;
   let u;try{u=new URL(s.url)}catch{continue}
-  if(u.protocol!=='https:'||u.username||u.password||seen.has(u.href))continue;
-  seen.add(u.href);out.push({url:u.href,title:s.title.trim().slice(0,180)||u.hostname});if(out.length>=8)break;
+  if(u.protocol!=='https:'||u.username||u.password)continue;
+  const canonical=new URL(u.href);canonical.hash='';
+  for(const key of [...canonical.searchParams.keys()])if(/^utm_/i.test(key)||/^(?:fbclid|gclid|msclkid)$/i.test(key))canonical.searchParams.delete(key);
+  canonical.searchParams.sort();if(canonical.pathname!=='/')canonical.pathname=canonical.pathname.replace(/\/$/,'');
+  const id=canonical.href;if(seen.has(id))continue;
+  seen.add(id);out.push({url:u.href,title:s.title.trim().slice(0,180)||u.hostname});if(out.length>=8)break;
  }
  return out;
 }
