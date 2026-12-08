@@ -8,7 +8,7 @@ const request=(path,data,token='',extra={})=>new Request('https://gateway.invali
 let hits=[];
 const upstream=async(url,opts)=>{
  hits.push(url);assert.equal(opts.redirect,'manual');
- if(url.includes('siteverify')){const d=JSON.parse(opts.body);assert.equal(d.secret,env.TURNSTILE_SECRET);return Response.json({success:d.response==='pass',hostname:'gueddich46-lab.github.io',action:'abqari_session'})}
+ if(url.includes('siteverify')){assert.equal(opts.headers['Content-Type'],'application/x-www-form-urlencoded');assert.ok(opts.signal instanceof AbortSignal);const d=new URLSearchParams(opts.body);assert.equal(d.get('secret'),env.TURNSTILE_SECRET);assert.equal(d.get('remoteip'),'192.0.2.10');return Response.json({success:d.get('response')==='pass',hostname:'gueddich46-lab.github.io',action:'abqari_session'})}
  assert.equal(opts.headers.Authorization,'Bearer '+(url.endsWith('/memory-rag')?env.MEMORY_TOKEN:env.INTENT_TOKEN));assert.equal(opts.headers.Origin,origin);
  return Response.json({route:'general',answer:'test'});
 };
@@ -49,7 +49,7 @@ assert.equal((await trial.fetch(new Request('https://budget.internal/inspect')))
 const persisted=new GatewayTrialBudget({storage});assert.equal((await persisted.fetch(new Request('https://budget.internal/forward',{method:'POST'}))).status,429);
 store.set('trial-v1',{started:Date.now()-1800001,sessions:1,forwards:1});assert.equal((await reserve('forward')).status,429);
 const probe=await (await run(new Request('https://gateway.invalid/health?probe=1'))).json();
-assert.equal(probe.probe,'v3');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
+assert.equal(probe.probe,'v4');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
 const broken={idFromName:()=> 'trial',get:()=>({fetch:async()=>{throw Error('private fake test data')}})};
 const failure=await run(request('/session',{token:'pass'}),{...env,TRIAL_BUDGET:broken});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Gateway unavailable',stage:'budget-session'});
 const failure2=await run(request('/session',{token:'pass'}),env,async()=>{throw Error('private fake test data')});assert.equal(failure2.status,503);assert.deepEqual(await failure2.json(),{error:'Verification unavailable',stage:'turnstile'});
