@@ -447,14 +447,14 @@ function createAbqariGatewayClient(endpoint, mount){
   return new Promise((resolve,reject)=>{
    const dialog=document.createElement('dialog');dialog.className='abq-connection-dialog';
    const text=document.createElement('p');text.textContent='جارٍ التحقق من الاتصال الآمن. أكمل التحقق إذا طُلب منك.';
-   const widget=document.createElement('div');widget.style.cssText='max-width:100%;overflow:auto;min-height:20px';
+   const widget=document.createElement('div');widget.style.cssText='display:flex;justify-content:center;width:100%;max-width:100%;min-height:140px;overflow:visible;direction:ltr';
    const cancel=document.createElement('button');cancel.type='button';cancel.className='abq-close';cancel.textContent='إلغاء';
    dialog.append(text,widget,cancel);document.body.append(dialog);
-   let id=null,done=false;const timeout=setTimeout(()=>finish(null,Error('انتهت مهلة التحقق الأمني. حاول مجددًا.')),120000);
+   let id=null,done=false;const timeout=setTimeout(()=>finish(null,Error('انتهت مهلة التحقق الأمني. حاول مجددًا.')),45000);
    function finish(token,error){if(done)return;done=true;clearTimeout(timeout);if(id!==null)try{api.remove(id)}catch{};dialog.close();dialog.remove();if(error)reject(error);else resolve(token)}
    cancel.onclick=()=>finish(null,Error('تم إلغاء التحقق الأمني.'));dialog.addEventListener('cancel',e=>{e.preventDefault();cancel.click()});
    dialog.showModal();
-   try{id=api.render(widget,{sitekey:config.siteKey,action:config.action,theme:'dark',appearance:'interaction-only',size:'flexible',language:'ar',callback:token=>finish(token),'error-callback':()=>{finish(null,Error('تعذر التحقق الأمني. حاول مجددًا.'));return true},'expired-callback':()=>finish(null,Error('انتهت صلاحية التحقق. حاول مجددًا.')),'timeout-callback':()=>finish(null,Error('انتهت مهلة التحقق. حاول مجددًا.')),'unsupported-callback':()=>finish(null,Error('المتصفح لا يدعم التحقق. افتح عبقري في Chrome.'))});if(done&&id!==null)try{api.remove(id)}catch{}}catch(e){finish(null,Error('تعذر بدء التحقق الأمني.'))}
+   try{id=api.render(widget,{sitekey:config.siteKey,action:config.action,theme:'dark',appearance:'always',size:'compact',execution:'render',retry:'never',language:'ar',callback:token=>finish(token),'error-callback':code=>{finish(null,Error('تعذر التحقق الأمني (Turnstile '+(String(code).match(/^\d{3,8}$/)?code:'unknown')+'). حاول مجددًا.'));return true},'expired-callback':()=>finish(null,Error('انتهت صلاحية التحقق. حاول مجددًا.')),'timeout-callback':()=>finish(null,Error('انتهت مهلة التحقق. حاول مجددًا.')),'unsupported-callback':()=>finish(null,Error('المتصفح لا يدعم التحقق. افتح عبقري في Chrome.'))});if(done&&id!==null)try{api.remove(id)}catch{}}catch(e){finish(null,Error('تعذر بدء التحقق الأمني.'))}
   })
  }
  async function connect(){
