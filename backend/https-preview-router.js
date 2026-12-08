@@ -121,7 +121,7 @@ function classify(value){
  return {type:'general'};
 }
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';if(f.ambiguous)answer+=' هل تريد عدد الآيات، أم عرض آيات من سورة معينة؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
-function hold(value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble('لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
+function hold(value,reason=''){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(reason||'لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
 form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const identity=identityAnswer(hadith.normalize(value));
 if(identity){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastLocal=false;lastSurah=null;lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble(identity,'assistant');attachReadButton(box,identity);box.scrollIntoView({block:'start'});return}
@@ -129,7 +129,7 @@ const greeting=hadith.normalize(value).replace(/^(?:ال)?سلام عليكم(?:
 if(greeting==='__hello__'||/^(?:مرحبا|اهلا|اهلا وسهلا|صباح الخير|مساء الخير|bonjour|salut|hello|hi)$/iu.test(greeting)){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const answer=greeting==='__hello__'?'وعليكم السلام ورحمة الله وبركاته! مرحبًا بك، كيف أساعدك اليوم؟':greeting==='صباح الخير'?'صباح النور! كيف أساعدك اليوم؟':greeting==='مساء الخير'?'مساء النور! كيف أساعدك اليوم؟':'مرحبًا بك! كيف أساعدك اليوم؟';bubble(answer,'assistant').scrollIntoView({block:'start'});return;
 }
-let lookupValue=value,r;
+let lookupValue=value,r,ragFailure='',ragStage='';
 if(SEMANTIC_ON){
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();
  if(!ONLINE_OK){input.value='';bubble(value,'user');bubble('فهم السؤال التجريبي يحتاج اتصال HTTPS.','assistant');return}
@@ -141,11 +141,13 @@ if(SEMANTIC_ON){
  if(error||decision?.route==='clarify'||!decision){
   input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(error?error.message:'هل يمكنك توضيح المقصود بالسؤال؟','assistant').scrollIntoView({block:'start'});return
  }
- if(decision.route==='general'){
+ if(decision.route==='general'||decision.route==='web'){
   lastLocal=false;lastSurah=null;lastQuestion='';input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');
-  const box=bubble('','assistant');renderReply(box,decision.answer);history.push({role:'user',content:value},{role:'assistant',content:decision.answer});attachReadButton(box,decision.answer);box.scrollIntoView({block:'start'});return
+  const box=bubble('','assistant');if(decision.route==='web'){const heading=document.createElement('strong');heading.textContent='نتيجة البحث في الإنترنت';box.append(heading);const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.textContent=decision.answer;box.append(answer);const title=document.createElement('strong');title.textContent='المصادر التي أعادتها أداة البحث';box.append(title);for(const source of decision.sources){const line=document.createElement('p'),link=document.createElement('a');link.href=source.url;link.textContent=source.title;link.target='_blank';link.rel='noopener noreferrer';line.append(link);box.append(line)}}else renderReply(box,decision.answer);history.push({role:'user',content:value},{role:'assistant',content:decision.answer});attachReadButton(box,decision.answer);box.scrollIntoView({block:'start'});return
  }
  lookupValue=decision.query;r=classify(lookupValue);if(r.type==='general')r={type:'hold'};
+ // In semantic mode only exact local references bypass source planning. Other religious questions use the original request plus selected context.
+ if(!['fact','quran','tafsir'].includes(r.type)||r.type==='fact'&&r.fact.kind==='clarify')r={type:'hold'};
 }else{
  r=classify(value);if(r.type==='general'){lastLocal=false;lastSurah=null;lastQuestion='';return}
  e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();
@@ -154,10 +156,22 @@ const previousQuestion=lastLocal?lastQuestion:'';lastLocal=true;lastQuestion=loo
 if(tafsir&&AI_MEMORY_ON&&ONLINE_OK&&ragTokenInput?.value.trim().length>=24&&['hold','surah-info','surah-topics','hadith','tafsir-clarify'].includes(r.type)){
  cancelSpeech();busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يحلل السؤال ويسترجع الأدلة…','assistant');
- try{const planned=await requestRagEvidence(lookupValue,lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,previousQuestion,ragReport,AI_ANSWER_ON);if(planned)r=planned;else setRagStatus(ragStatus.textContent+' — تم الرجوع إلى الذاكرة المحلية.')}catch(e){setRagStatus(ragErrorMessage(e)+' — تم الرجوع إلى الذاكرة المحلية.');}
+ try{
+ const report=stage=>{ragStage=stage;ragReport(stage)};
+ const question=SEMANTIC_ON?value:lookupValue;
+ // The rewritten query may lose the user's goal. For follow-ups, carry it only as bounded context, not as the question.
+ const context=SEMANTIC_ON?[previousQuestion,lookupValue!==value?lookupValue:''].filter(Boolean).join(' — ').slice(0,800):previousQuestion;
+ let planned=await requestRagEvidence(question,SEMANTIC_ON?null:lastSurah,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,context,report,AI_ANSWER_ON);
+ if(!planned&&SEMANTIC_ON&&lookupValue!==value&&['clarify','no-candidates','no-selection'].includes(ragStage)){
+  planned=await requestRagEvidence(lookupValue,null,quran.facts,tafsir.evidence,RAG_PREVIEW_ENDPOINT,privateRagFetch,'',report,AI_ANSWER_ON);
+ }
+ if(planned)r=planned;else ragFailure=({clarify:'لم يحدد محرك الذاكرة المقصود من السؤال. هل يمكنك توضيحه؟','no-candidates':'لم يعثر البحث على مقاطع مناسبة من المصادر المحلية.','no-selection':'وجد البحث مقاطع، لكن لم يستطع المحرك تأكيد ملاءمتها للسؤال.','invalid-plan':'أعاد محرك الذاكرة خطة استرجاع غير صالحة.','invalid-selection':'أعاد محرك الذاكرة اختيارًا غير صالح.'})[ragStage]||'تعذر استرجاع أدلة موثقة لهذا السؤال.';
+ if(!planned)setRagStatus(ragFailure);
+ }catch(e){ragFailure=ragErrorMessage(e);setRagStatus(ragFailure);}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
 }
-if(tafsir&&r.type==='rag-evidence'){if(r.found.scope)lastSurah=r.found.scope;tafsir.displayEvidence(r.found,value);return}
+if(tafsir&&r.type==='rag-evidence'){lastSurah=r.found.scope||null;tafsir.displayEvidence(r.found,value);if(SEMANTIC_ON){const answer=r.found.explanation?.map(p=>p.text).join(' ')||'تم عرض '+r.found.results.length+' من الأدلة الأصلية من الذاكرة الدينية.';history.push({role:'user',content:value},{role:'assistant',content:answer.slice(0,1200)});}return}
+if(SEMANTIC_ON&&r.type==='hold'){lastSurah=null;lastLocal=false;lastQuestion='';hold(value,ragFailure||'لم يتم تشغيل استرجاع المصادر الدينية. تحقق من رمز الذاكرة في الخانة الأولى.');return}
 if(!SEMANTIC_ON&&tafsir&&r.type==='hold'){
  const found=tafsir.evidence.search(value,lastSurah);
  if(found.results.length){tafsir.displayEvidence(found,value);return}
