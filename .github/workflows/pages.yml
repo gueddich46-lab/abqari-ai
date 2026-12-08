@@ -26,7 +26,7 @@ jobs:
       - name: Checkout pinned experimental builder
         uses: actions/checkout@v4
         with:
-          ref: d2dd9b40e3408dc4ab6e23ed11b7a3118a6b865c
+          ref: d40f7be02d91485e232c495db4dcbc706777c0e0
           path: _preview-build
           persist-credentials: false
       - name: Build independent review page
