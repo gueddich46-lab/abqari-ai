@@ -4,12 +4,13 @@ import fs from 'node:fs';
 const withTafsir=process.argv.includes('--tafsir');
 const localOnly=process.argv.includes('--local-only');
 const contextReview=process.argv.includes('--context-review');
-const semanticReview=process.argv.includes('--semantic-review');
+const brainReview=process.argv.includes('--brain-review');
+const semanticReview=brainReview||process.argv.includes('--semantic-review');
 let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
-const url=origin+'/abqari-ai/internal-test.html'+(semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
+const url=origin+'/abqari-ai/internal-test.html'+(brainReview?'?ai-brain=1&ai-memory=1&ai-answer=1':semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint=semanticReview?'https://abqari-intent-preview.gueddich46.workers.dev':'https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -24,10 +25,14 @@ await page.route(endpoint+'/**',async route=>{
   const auth=(await req.allHeaders()).authorization;
   if(auth==='Bearer '+'wrong'.repeat(6)){await route.fulfill({status:401,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({error:'Unauthorized'})});return}
   assert.equal(auth,'Bearer '+'test'.repeat(8));
-  assert.equal(new URL(req.url()).pathname,'/intent');
+  const path=new URL(req.url()).pathname;
   const body=calls.at(-1);
+  if(brainReview&&path==='/brain-explain'){assert.equal(body.question,'ماذا يعلمنا القرآن عن الصبر؟');assert.equal(body.candidates.length,1);assert.match(body.candidates[0].id,/^q:/);await route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':origin,'Content-Type':'application/json'},body:JSON.stringify({points:[{text:'شرح من العقل الرئيسي مرتبط بالدليل المختار.',ids:[body.candidates[0].id]}]})});return}
+  assert.equal(path,brainReview?'/brain':'/intent');
   let decision;
   if(body.question==='كم حاصل جمع 7 و5؟ أجب بالرقم فقط.'){assert.deepEqual(body.history,[]);decision={route:'general',query:'',answer:'١٢'}}
+  else if(body.question==='من طورك؟')decision={route:'general',query:'',answer:'طور تطبيق عبقري بشير قديش.'};
+  else if(body.question==='سوف أسألك على الصبر')decision={route:'general',query:'',answer:'تفضل، اسألني.'};
   else if(body.question==='من هو مؤسس فيسبوك؟')decision={route:'general',query:'',answer:'مارك زوكربيرغ.'};
   else if(body.question==='متى ولد؟'){assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');decision={route:'general',query:'',answer:'ولد في 14 مايو 1984.'}}
   else if(body.question==='كم عمره اليوم؟'){assert.match(body.history.at(-1).content,/1984/);decision={route:'general',query:'',answer:'عمره 42 سنة.'}}
@@ -131,8 +136,9 @@ try{
   assert.equal(calls.length,8);
   await page.getByText('تفعيل فهم السؤال بالذكاء الاصطناعي — تجربة خاصة',{exact:true}).click();
   await page.getByLabel('رمز تجربة الذاكرة').fill('test'.repeat(8));
+  if(brainReview){const before=calls.length;await ask('من طورك؟',/بشير قديش/);await ask('سوف أسألك على الصبر',/تفضل/);assert.equal(calls.length,before+2);assert.ok(calls.slice(-2).every(x=>!x.stage));}
   await ask('ماذا يعلمنا القرآن عن الصبر؟',/شرح موجز من المصادر/);
-  assert.deepEqual(calls.slice(-3).map(x=>x.stage),['plan','select','explain']);
+  if(brainReview){assert.deepEqual(calls.slice(-3,-1).map(x=>x.stage),['plan','select']);assert.ok(calls.at(-1).candidates);assert.match(await page.locator('#messages .assistant').last().innerText(),/العقل الرئيسي/)}else assert.deepEqual(calls.slice(-3).map(x=>x.stage),['plan','select','explain']);
   assert.equal(calls.at(-3).question,'ماذا يعلمنا القرآن عن الصبر؟');
   await ask('ابحث في الإنترنت عن مواقع تتحدث عن الذرة',/نتيجة البحث في الإنترنت/);
   assert.equal(await page.locator('#messages .assistant').last().locator('a').getAttribute('href'),'https://example.org/atom');
@@ -141,7 +147,7 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
   assert.match(await page.locator('#messages .assistant').last().innerText(),/429/);
   assert.deepEqual(errors,[]);
-  console.log('PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
+  console.log(brainReview?'PASS_BRAIN_UI: direct chat, identity, future question, secondary selection, primary explanation, web result; mocked provider.':'PASS_SEMANTIC_UI: age context, local source route, topic switch, no unrelated fallback; mocked model.');
   await browser.close();process.exit(0);
  }
  if(contextReview){
