@@ -49,7 +49,7 @@ assert.equal((await trial.fetch(new Request('https://budget.internal/inspect')))
 const persisted=new GatewayTrialBudget({storage});assert.equal((await persisted.fetch(new Request('https://budget.internal/forward',{method:'POST'}))).status,429);
 store.set('trial-v1',{started:Date.now()-1800001,sessions:1,forwards:1});assert.equal((await reserve('forward')).status,429);
 const probe=await (await run(new Request('https://gateway.invalid/health?probe=1'))).json();
-assert.equal(probe.probe,'v4');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
+assert.equal(probe.probe,'v5');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
 const broken={idFromName:()=> 'trial',get:()=>({fetch:async()=>{throw Error('private fake test data')}})};
 const failure=await run(request('/session',{token:'pass'}),{...env,TRIAL_BUDGET:broken});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Gateway unavailable',stage:'budget-session'});
 const failure2=await run(request('/session',{token:'pass'}),env,async()=>{throw Error('private fake test data')});assert.equal(failure2.status,503);assert.deepEqual(await failure2.json(),{error:'Verification unavailable',stage:'turnstile'});
@@ -60,6 +60,8 @@ const redirectResponse=async(url,opts)=>{assert.equal(opts.redirect,'manual');re
 assert.equal((await run(request('/session',{token:'pass'}),env,redirectResponse)).status,503);
 assert.equal((await run(request('/brain',{},session),env,redirectResponse)).status,502);
 assert.equal(redirects,2);
+const rejected=await run(request('/session',{token:'pass'}),env,async()=>Response.json({success:false,'error-codes':['invalid-input-response','private fake data']},{status:400}));assert.equal(rejected.status,403);assert.deepEqual(await rejected.json(),{error:'Verification failed'});
+const badSecret=await run(request('/session',{token:'pass'}),env,async()=>Response.json({success:false,'error-codes':['invalid-input-secret']},{status:400}));assert.equal(badSecret.status,503);
 console.log('PASS_WORKER_REDIRECT_COMPAT: manual redirects rejected for verification and upstream.');
 console.log('PASS_GLOBAL_TRIAL_BUDGET: 8 sessions, 30 forwarded requests, 30-minute expiration, fail-closed and persistent; mocked storage.');
 console.log('PASS_GATEWAY: server-verified challenge, signed expiration, fixed upstream paths, private credentials, body bounds, rate limits and disabled default; mocks only.');
