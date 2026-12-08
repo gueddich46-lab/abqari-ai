@@ -155,7 +155,8 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);
   assert.match(await page.locator('#messages .assistant').last().innerText(),/429/);
   if(interfaceReview){
-   await ask('من أنت؟',/أنا عبقري AI \(Abqari AI\)، تطبيق محادثة طوّره بشير قديش\./,true);
+   assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('abq-booting')),false);assert.equal(await page.locator('#abq-startup').isVisible(),false);
+   await ask('السلام عليكم من أنت؟',/أنا عبقري AI \(Abqari AI\)، تطبيق محادثة طوّره بشير قديش\./,true);
    const last=page.locator('#messages .assistant').last();assert.equal(await last.locator('.abq-answer-actions>button').count(),6);
    await last.getByRole('button',{name:'أعجبني',exact:true}).click();assert.equal(await last.getByRole('button',{name:'أعجبني',exact:true}).getAttribute('aria-pressed'),'true');
    await last.getByRole('button',{name:'لم يعجبني',exact:true}).click();assert.equal(await last.getByRole('button',{name:'أعجبني',exact:true}).getAttribute('aria-pressed'),'false');
