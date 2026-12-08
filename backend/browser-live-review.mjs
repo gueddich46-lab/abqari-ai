@@ -12,7 +12,7 @@ let lastRequest=0;
 const html=fs.readFileSync(withTafsir?'review-output/abqari-4-0-tafsir-review.html':'review-output/abqari-4-0-review.html','utf8');
 const origin='https://gueddich46-lab.github.io';
 const explainReview=process.argv.includes('--explain-review');
-const url=bareInterfaceReview?origin+'/abqari-ai/abqari-6-2-interface-review.html':origin+'/abqari-ai/internal-test.html'+(interfaceReview?'?ai-brain=1&ai-memory=1&ai-answer=1&ai-ui=1':brainReview?'?ai-brain=1&ai-memory=1&ai-answer=1':semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
+const url=bareInterfaceReview?origin+'/abqari-ai/abqari-6-4-responsive-review.html':origin+'/abqari-ai/internal-test.html'+(interfaceReview?'?ai-brain=1&ai-memory=1&ai-answer=1&ai-ui=1':brainReview?'?ai-brain=1&ai-memory=1&ai-answer=1':semanticReview?'?ai-intent=1&ai-memory=1&ai-answer=1':explainReview?'?ai-memory=1&ai-answer=1':'');
 const endpoint=semanticReview?'https://abqari-intent-preview.gueddich46.workers.dev':'https://abqari-ai-server.gueddich46.workers.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -167,6 +167,14 @@ try{
    await page.locator('#prompt').fill('سؤال طويل للتجربة '.repeat(24));await page.waitForFunction(()=>document.getElementById('prompt').getBoundingClientRect().height>45);assert.ok(await page.locator('#prompt').evaluate(p=>p.getBoundingClientRect().height<=100));
    await page.locator('#prompt').fill('');await page.waitForFunction(()=>document.getElementById('prompt').getBoundingClientRect().height<=45);
    await page.evaluate(()=>{const m=document.getElementById('messages');m.scrollTop=m.scrollHeight});const overlap=await page.evaluate(()=>{const m=document.getElementById('messages'),last=m.lastElementChild,d=document.querySelector('.composer-dock');return last.getBoundingClientRect().bottom>d.getBoundingClientRect().top+1});assert.equal(overlap,false);
+   await page.locator('#prompt').focus();
+   await page.setViewportSize({width:390,height:430});
+   await page.waitForFunction(()=>document.documentElement.classList.contains('abq-keyboard'));
+   const keyboard=await page.evaluate(()=>{const a=document.querySelector('.avatar-figure'),stage=document.getElementById('avatar-stage'),m=document.getElementById('messages'),d=document.querySelector('.composer-dock');return {avatar:a.getBoundingClientRect().height,stage:stage.getBoundingClientRect().height,messages:m.clientHeight,pad:parseFloat(getComputedStyle(m).paddingBottom),dock:d.getBoundingClientRect().bottom,viewport:window.visualViewport?.height||window.innerHeight,nav:getComputedStyle(document.getElementById('services')).display,status:document.getElementById('avatar-state').getBoundingClientRect().height}});
+   assert.ok(keyboard.avatar>=72&&keyboard.avatar<=112);assert.ok(keyboard.stage<=130);assert.equal(keyboard.nav,'none');assert.ok(keyboard.messages>100);assert.ok(keyboard.dock<=keyboard.viewport);assert.ok(keyboard.status>0);
+   await page.evaluate(()=>{document.getElementById('prompt').blur()});await page.setViewportSize({width:390,height:844});
+   await page.waitForFunction(()=>!document.documentElement.classList.contains('abq-keyboard'));assert.ok(await page.locator('#services').isVisible());assert.ok(await page.locator('.avatar-figure').evaluate(a=>a.getBoundingClientRect().height>112));
+   console.log('PASS_RESPONSIVE_KEYBOARD: visible avatar and status, hidden service tiles, floating composer and restored layout at simulated keyboard viewport.');
    console.log('PASS_FLOATING_COMPOSER: compact single row, expansion and contraction, reserved answer space.');
    console.log('PASS_FIXED_INTERFACE: independent chat scrolling, six answer actions, session rating, concise identity; mocked API.');
   }
