@@ -30,7 +30,10 @@ function semanticIntentBody(question,history,local=null){
 }
 async function requestSemanticIntent(question,history,local,endpoint,fetcher=fetch){
  const res=await fetcher(endpoint.replace(/\/$/,'')+'/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(45000)});
- if(!res.ok)throw Error(res.status===429?'بلغت الخدمة حد الاستخدام مؤقتًا.':'محرك فهم السؤال التجريبي غير متاح حاليًا.');
+ if(!res.ok){
+  const messages={401:'رمز INTENT_TOKEN غير صحيح (401). تحقق منه دون مشاركته.',403:'رفض الخادم الاتصال (403).',429:'بلغت الخدمة حد الاستخدام مؤقتًا (429).',503:'محرك فهم السؤال التجريبي غير متاح حاليًا (503). تحقق من إعدادات الخادم.',502:'تعذر الحصول على استجابة صالحة من النموذج (502).'};
+  throw Error(messages[res.status]||'تعذر الاتصال بالمحرك — HTTP '+res.status+'.');
+ }
  const decision=validateSemanticIntent(await res.json());
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
