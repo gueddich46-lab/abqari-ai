@@ -32,7 +32,7 @@ let stages=[];
 const web=await handleBrain(req({...input,question:'ابحث عن مواقع عن الذرة'}),env,reply,async(url,opts)=>{
  const body=JSON.parse(opts.body);
  if(body.tool_choice==='auto'){stages.push('main');return out(call('internet_search','مواقع عن الذرة'))}
- stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.citation_options,'enabled');assert.equal(body.reasoning_effort,'low');assert.match(body.messages[0].content,/event date from publication date/);assert.equal(body.response_format,undefined);
+ stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.citation_options,'enabled');assert.equal(body.reasoning_effort,'medium');assert.equal(body.temperature,1);assert.match(body.messages[0].content,/event and publication dates/);assert.equal(body.response_format,undefined);
  return out({content:'مصدر علمي عن الذرة.',executed_tools:[{type:'function',name:'browser.search',search_results:{results:[{title:'مصدر',url:'https://example.org/atom'},{title:'مكرر',url:'https://example.org/atom/?utm_source=test#intro'},{title:'سيئ',url:'javascript:alert(1)'}]}}]});
 });
 assert.deepEqual(stages,['main','search']);assert.equal(web.body.sources[0].url,'https://example.org/atom');assert.equal(web.body.sources.length,1);
@@ -69,3 +69,28 @@ assert.deepEqual(sourcesFrom({executed_tools:[{type:'function',browser_results:[
 assert.deepEqual(sourcesFrom({content:'https://example.org/invented',executed_tools:[{name:'python',code_results:[{text:'https://example.org/fake'}]}]}),[]);
 assert.deepEqual(sourcesFrom({annotations:[{type:'url_citation',url_citation:{title:'مصدر',url:'https://example.org/cited'}}]}),[{title:'مصدر',url:'https://example.org/cited'}]);
 console.log('PASS_QUALITY_7_2: accuracy policy, no fabricated personal facts, source metadata, incomplete answer rejection. Model outputs mocked; not a live accuracy benchmark.');
+
+const browserRequest={...input,question:'ابحث عن أحدث إصدار من Python'};
+const fallbackReply={status:'completed',output:[{type:'reasoning',content:[{text:'https://example.org/ignore'}]},{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'النتيجة من المصدر الرسمي.',annotations:[{type:'url_citation',url:'https://www.python.org/downloads/',title:'Python'},{type:'url_citation',url:'javascript:alert(1)',title:'bad'}]}]}]};
+let requests=[];
+const fallback=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>{
+ const b=JSON.parse(opts.body);requests.push({url,b});
+ if(url.endsWith('/responses'))return {ok:true,json:async()=>fallbackReply};
+ if(b.tool_choice==='auto')return out(call('internet_search','Python latest release official'));
+ return out({content:'مراجع غير متوفرة https://example.org/invented'});
+});
+assert.equal(requests.length,3);
+assert.equal(requests[2].url,'https://api.groq.com/openai/v1/responses');
+assert.deepEqual(requests[2].b.tools,[{type:'browser_search'}]);assert.equal(requests[2].b.tool_choice,'required');assert.equal(requests[2].b.reasoning.effort,'medium');
+assert.equal(fallback.body.route,'web');assert.deepEqual(fallback.body.sources,[{url:'https://www.python.org/downloads/',title:'Python'}]);
+assert.equal(fallback.body.answer,'النتيجة من المصدر الرسمي.');
+const providerFallback=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>url.endsWith('/responses')?{ok:true,json:async()=>fallbackReply}:JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):{ok:false,status:400});
+assert.equal(providerFallback.body.route,'web');
+for(const status of [401,402,403,429]){
+ let count=0;
+ const failure=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>{count++;assert.ok(!url.endsWith('/responses'));return JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):{ok:false,status}});
+ assert.equal(count,2);assert.equal(failure.status,status===429?429:502);assert.equal(failure.body.providerStatus,status);
+}
+const noSources=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>url.endsWith('/responses')?{ok:true,json:async()=>({status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'https://example.org/fake',annotations:[]}]}]})}:JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):out({content:'https://example.org/fake'}));
+assert.equal(noSources.status,502);assert.equal(noSources.body.diagnostic,'responses_missing_sources');
+console.log('PASS_SEARCH_7_3: documented chat search, verified Responses citation fallback, no retry on authentication/billing/rate limits, no fabricated links; provider mocked.');
