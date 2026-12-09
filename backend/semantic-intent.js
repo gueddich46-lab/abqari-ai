@@ -59,9 +59,12 @@ async function requestSemanticIntent(question,history,local,endpoint,fetcher=fet
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
 }
-async function requestBrain(question,history,local,endpoint,fetcher=fetch,style,memory){
+async function requestBrain(question,history,local,endpoint,fetcher=fetch,style,memory,searchMemory,searchDone=false){
  const payload=JSON.parse(semanticIntentBody(question,history,local));if(style==='warm')payload.style='warm';
- if(Array.isArray(memory)&&memory.length){payload.memory=memory;while(payload.history.length&&new TextEncoder().encode(JSON.stringify(payload)).length>11000)payload.history.splice(0,2)}
+ if(Array.isArray(memory)&&memory.length)payload.memory=memory.slice(0,12);
+ if(typeof searchMemory==='function')payload.memorySearch=searchDone?'done':'available';
+ while(payload.history.length&&new TextEncoder().encode(JSON.stringify(payload)).length>11000)payload.history.splice(0,2);
+ while(payload.memory?.length&&new TextEncoder().encode(JSON.stringify(payload)).length>11000)payload.memory.pop();
  const body=JSON.stringify(payload);
  const res=await fetcher(endpoint+'/brain',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(90000)});
  if(!res.ok){
@@ -71,6 +74,11 @@ async function requestBrain(question,history,local,endpoint,fetcher=fetch,style,
   throw Error(messages[res.status]||(detail.stage==='web'?'تعذر البحث في الإنترنت':'تعذر الحصول على إجابة من المحرك الرئيسي')+' ('+res.status+')'+provider+'.');
  }
  const d=await res.json();
+ if(d?.route==='personal-memory'&&typeof searchMemory==='function'&&!searchDone&&typeof d.query==='string'&&d.query.trim()&&d.query.length<=800){
+  const found=searchMemory(question+' '+d.query);
+  const merged=[...new Set([...(Array.isArray(found)?found:[]),...(Array.isArray(memory)?memory:[])])].slice(0,12);
+  return requestBrain(question,history,local,endpoint,fetcher,style,merged,searchMemory,true);
+ }
  if(d?.route==='general'&&typeof d.answer==='string'&&d.answer.trim()&&d.answer.length<=6000&&!/[﴿﴾]|قال الله تعالى|قال رسول الله|قال النبي صلى الله/u.test(d.answer))return {route:'general',query:'',answer:d.answer.trim()};
  if(d?.route==='web'&&typeof d.answer==='string'&&d.answer.trim()&&d.answer.length<=10000){const sources=validateWebSources(d.sources);if(sources.length)return {route:'web',answer:d.answer.trim(),sources}}
  if(d?.route==='religious'){const plan=validateSemanticIntent(d);if(plan)return plan}
