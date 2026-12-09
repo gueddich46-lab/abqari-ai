@@ -6,7 +6,7 @@ const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  const configured=env.INTENT_ENABLED==='true'&&!!env.GROQ_API_KEY&&typeof env.INTENT_TOKEN==='string'&&env.INTENT_TOKEN.length>=24&&!!env.INTENT_LIMITER;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-intent-preview',configured,version:'5.0-preview'});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-intent-74-test',configured,version:'7.4-review'});
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(request.method!=='POST'||!['/intent','/brain','/brain-explain'].includes(path))return reply({error:'Not found'},404);
