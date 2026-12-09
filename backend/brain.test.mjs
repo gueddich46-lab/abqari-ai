@@ -148,6 +148,7 @@ async function freshnessMock(quote,claimText,published){
  let count=0;
  const res=await handleBrain(req({...browserRequest,question:'ما آخر إصدار مستقر من Python من الموقع الرسمي python.org؟'}),economyEnv,reply,async(url,opts)=>{
  count++;const b=JSON.parse(opts.body);
+ if(url==='https://api.tavily.com/extract')return {ok:false,status:503};
  if(url==='https://api.tavily.com/search'){
   assert.deepEqual(b.include_domains,['python.org']);assert.equal(b.include_domains_mode,'restrict');assert.equal(b.max_age_hours,24);
   return {ok:true,json:async()=>({results:[{url:'https://unrelated.example/stale',title:'Unrelated',content:'Not official'},{url:'https://www.python.org/downloads/',title:'Python',content:quote,published_date:published}]})};
@@ -156,9 +157,26 @@ async function freshnessMock(quote,claimText,published){
  assert.equal(JSON.parse(b.messages[1].content).sources.length,1);assert.match(b.messages[0].content,/ALL claim text must be written in Arabic/);
  return out({content:JSON.stringify({status:'supported',claims:[{text:claimText,source_id:1,quote}],caveat:''})});
  },fixedReviewDate);
- assert.ok(count<=3);return res;
+ assert.ok(count<=4);return res;
 }
 assert.match((await freshnessMock(staleQuote,'الإصدار 9.1.0 صدر 10 مايو 2026.','2026-12-09')).body.answer,/لم أجد/);
 assert.match((await freshnessMock(freshQuote,'The latest release is 9.8.7, released December 8, 2026.','2026-12-08')).body.answer,/لم أجد/);
 assert.match((await freshnessMock(freshQuote,'الإصدار 9.8.7 صدر 8 ديسمبر 2026.','2026-12-08')).body.answer,/9\.8\.7/);
 console.log('PASS_7_7: bounded fresh search, official domain restriction, stale event and wrong-language rejection.');
+
+let extractCalls=0,modelCalls=0;
+const extractedQuote='Latest stable version 9.8.7 released December 8, 2026.';
+const extractionReview=await handleBrain(req({...browserRequest,question:'ما آخر إصدار مستقر من البرنامج من الموقع الرسمي https://example.org/downloads/؟'}),economyEnv,reply,async(url,opts)=>{
+ const b=JSON.parse(opts.body);
+ if(url==='https://api.tavily.com/search')return {ok:true,json:async()=>({results:[{url:'https://example.org/downloads/release/old',title:'Old version',content:'Version 9.1.0 released May 10, 2026.'}]})};
+ if(url==='https://api.tavily.com/extract'){
+  extractCalls++;assert.ok(b.urls.includes('https://example.org/downloads/'));assert.ok(b.urls.length<=2);assert.equal(b.extract_depth,'basic');assert.equal(b.chunks_per_source,2);
+  return {ok:true,json:async()=>({results:[{url:'https://example.org/downloads/',raw_content:'Official downloads. '+extractedQuote+' '+('padding '.repeat(1500))},{url:'https://untrusted.invalid/',raw_content:'False source'}]})};
+ }
+ modelCalls++;
+ if(b.tool_choice==='auto')return out(call('internet_search','latest release site:example.org https://example.org/downloads/'));
+ const payload=JSON.parse(b.messages[1].content);assert.ok(payload.sources.length<=3);assert.ok(payload.sources.every(e=>e.excerpt.length<=650));assert.equal(payload.sources[0].extracted,true);assert.match(payload.sources[0].excerpt,/9\.8\.7/);
+ return out({content:JSON.stringify({status:'supported',claims:[{text:'الإصدار 9.8.7 صدر 8 ديسمبر 2026.',source_id:1,quote:extractedQuote}],caveat:''})});
+},fixedReviewDate);
+assert.equal(extractCalls,1);assert.equal(modelCalls,2);assert.equal(extractionReview.status,200);assert.match(extractionReview.body.answer,/9\.8\.7/);assert.equal(extractionReview.body.sources[0].url,'https://example.org/downloads/');
+console.log('PASS_7_8: direct bounded official extraction, off-domain rejection and unchanged model call count.');
