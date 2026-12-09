@@ -95,6 +95,25 @@ jobs:
           python3 backend/build-tafsir-preview.py
           npm install --no-save --package-lock=false playwright@1.51.1
           node backend/browser-gateway-review.mjs --history
+      - name: Checkout tested 6.9 personal memory builder
+        uses: actions/checkout@v4
+        with:
+          ref: 3224649ee9e148b10f39069bb6584f67828af89b
+          path: _personal-build
+          persist-credentials: false
+      - name: Build and test separate 6.9 preview
+        working-directory: _personal-build
+        run: |
+          node --check backend/gateway-client.js
+          node --check backend/chat-history.js
+          node --check backend/personal-memory.js
+          node backend/personal-memory.test.mjs
+          python3 backend/import-tafsir-review.py
+          python3 backend/build-quran-review.py
+          python3 backend/build-https-preview.py
+          python3 backend/build-tafsir-preview.py
+          npm install --no-save --package-lock=false playwright@1.51.1
+          node backend/browser-gateway-review.mjs --personal
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
@@ -105,6 +124,8 @@ jobs:
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-7-fast-connect-review.html"
           cp _history-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-8-history-review.html"
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-8-history-review.html"
+          cp _personal-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-9-memory-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-9-memory-review.html"
           cmp abqari-6-6-2-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           cmp abqari-6-6-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
@@ -214,6 +235,28 @@ jobs:
                   break
               except Exception as e:
                   print('6.8 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
+                  if attempt==11:raise
+                  time.sleep(8)
+          PY
+
+      - name: Verify exact 6.9 preview over HTTPS
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,hashlib,pathlib
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-9-memory-review.html'
+          expected=hashlib.sha256(pathlib.Path('_personal-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
+          for attempt in range(12):
+              try:
+                  req=urllib.request.Request(page+'?verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/6.9'})
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      body=r.read(25_000_000)
+                      assert r.status==200
+                      assert hashlib.sha256(body).hexdigest()==expected
+                      assert b'mountAbqariPersonalMemory' in body and b'abqari.personal-memory.v1' in body and b'PERSONAL_ON' in body
+                  print('HTTPS personal memory preview 6.9 verified')
+                  break
+              except Exception as e:
+                  print('6.9 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
                   if attempt==11:raise
                   time.sleep(8)
           PY
