@@ -1,8 +1,9 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const fast=process.argv.includes('--fast');
-const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/'+(fast?'abqari-6-7-fast-connect-review.html':'abqari-6-6-2-gateway-review.html'),gateway='https://abqari-gateway-review.gueddich46.workers.dev';
+const saved=process.argv.includes('--history');
+const fast=saved||process.argv.includes('--fast');
+const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/'+(saved?'abqari-6-8-history-review.html':fast?'abqari-6-7-fast-connect-review.html':'abqari-6-6-2-gateway-review.html'),gateway='https://abqari-gateway-review.gueddich46.workers.dev';
 const html=fs.readFileSync('review-output/abqari-4-0-tafsir-review.html','utf8');
 const browser=await chromium.launch({headless:true});
 try{
@@ -24,6 +25,9 @@ try{
   const body=req.postDataJSON();calls.push({path,body});
   if(expired){expired=false;return respond({error:'Expired'},401)}
   if(path==='/brain'){
+   assert.equal(body.style,saved?'warm':undefined);
+   if(body.question==='صباح الخير'){assert.equal(body.history.length,0);assert.equal(body.local,null);return respond({route:'general',answer:'صباح النور! ☀️❤️'})}
+   if(body.question==='أكمل الشرح'){assert.match(body.history.at(-2).content,/الصبر/);assert.ok(body.local?.question);return respond({route:'general',answer:'نكمل الفكرة السابقة.'})}
    if(body.question==='ماذا يعلمنا القرآن عن الصبر؟')return respond({route:'religious',query:'آيات عن الصبر',answer:''});
    if(body.question==='متى ولد؟'){assert.equal(body.history.at(-1).content,'مارك زوكربيرغ.');return respond({route:'general',answer:'ولد في 14 مايو 1984.'})}
    return respond({route:'general',answer:'مارك زوكربيرغ.'})
@@ -48,6 +52,39 @@ try{
  assert.deepEqual(calls.slice(start).map(x=>x.path),['/brain','/memory-rag','/memory-rag','/brain-explain']);
  assert.equal(sessions,2);assert.equal(blocked,0);assert.deepEqual(errors,[]);
  assert.equal(await page.evaluate(()=>[...Object.keys(localStorage),...Object.keys(sessionStorage)].some(k=>/gateway|token/i.test(k))),false);
+ if(saved){
+  const key='abqari.conversations.v1';
+  const panel=page.locator('.abq-history-panel'),open=page.getByRole('button',{name:'سجل المحادثات',exact:true});
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||'{}').chats?.[0]?.turns.length===6,key);
+  const record=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal(record.chats.length,1);assert.equal(record.chats[0].history.length,6);assert.equal(record.chats[0].context.lastLocal,true);
+  assert.ok(!JSON.stringify(record).includes('mock-challenge'));assert.ok(!JSON.stringify(record).includes(session(sessions)));
+  await page.reload();await page.waitForFunction(()=>!document.documentElement.classList.contains('abq-booting'));
+  assert.match(await page.locator('#messages').innerText(),/مارك زوكربيرغ/);
+  assert.match(await page.locator('#messages').innerText(),/شرح موجز من المصادر/);
+  assert.ok(await page.locator('#messages a[href^="https:"]').count()>0);
+  await open.click();await panel.getByRole('button',{name:'＋ محادثة جديدة',exact:true}).click();
+  assert.equal(await page.locator('#messages .bubble.user').count(),0);
+  await ask('صباح الخير',/☀️❤️/);
+  await open.click();assert.equal(await panel.locator('.abq-history-item').count(),2);
+  await panel.getByRole('button',{name:'إعادة تسمية من هو مؤسس فيسبوك؟',exact:true}).click();
+  await panel.getByRole('textbox',{name:'اسم المحادثة'}).fill('موضوع الصبر والسياق');
+  await panel.getByRole('button',{name:'حفظ الاسم',exact:true}).click();
+  await panel.getByRole('searchbox',{name:'البحث في المحادثات'}).fill('السياق');
+  assert.equal(await panel.locator('.abq-history-item').count(),1);
+  await panel.getByRole('button',{name:'موضوع الصبر والسياق',exact:true}).click();
+  await ask('أكمل الشرح',/نكمل الفكرة السابقة/);
+  await open.click();await panel.getByRole('searchbox',{name:'البحث في المحادثات'}).fill('');
+  await panel.getByRole('button',{name:'حذف صباح الخير',exact:true}).click();
+  await panel.getByRole('button',{name:'تأكيد الحذف',exact:true}).click();
+  assert.equal(await panel.locator('.abq-history-item').count(),1);
+  await panel.getByRole('button',{name:'إغلاق',exact:true}).click();
+  await page.reload();await page.waitForFunction(()=>!document.documentElement.classList.contains('abq-booting'));
+  const after=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal(after.chats.length,1);assert.equal(after.chats[0].title,'موضوع الصبر والسياق');
+  assert.match(await page.locator('#messages').innerText(),/نكمل الفكرة السابقة/);assert.deepEqual(errors,[]);
+  console.log('PASS_LOCAL_HISTORY: reload, sources, new conversation isolation, restored model context, rename, search, confirmed deletion and no session tokens in storage; mock provider.');
+ }
  if(fast)console.log('PASS_FAST_CONNECT: early challenge without server session, automatic first question, reuse and refresh; mocked only.');
  console.log('PASS_GATEWAY_CLIENT: disabled mode, no manual tokens, automatic session, refresh after 401, conversational context and religious retrieval through gateway; mocked only.');
 }finally{await browser.close()}
