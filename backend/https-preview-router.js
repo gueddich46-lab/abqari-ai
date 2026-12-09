@@ -21,10 +21,11 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
-const FIXED_INTERFACE_RELEASE=/\/abqari-(?:6-(?:2-interface|3-floating|4-responsive|5-clear|6(?:-2)?-gateway|7-fast-connect|8-history|9-memory)|7-0-memory)-review\.html$/.test(location.pathname);
+const FIXED_INTERFACE_RELEASE=/\/abqari-(?:6-(?:2-interface|3-floating|4-responsive|5-clear|6(?:-2)?-gateway|7-fast-connect|8-history|9-memory)|7-(?:0-memory|1-display))-review\.html$/.test(location.pathname);
 const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
-const EXPANDED_ON=/\/abqari-7-0-memory-review\.html$/.test(location.pathname);
+const DISPLAY_ON=/\/abqari-7-1-display-review\.html$/.test(location.pathname);
+const EXPANDED_ON=DISPLAY_ON||/\/abqari-7-0-memory-review\.html$/.test(location.pathname);
 const PERSONAL_ON=EXPANDED_ON||/\/abqari-6-9-memory-review\.html$/.test(location.pathname);
 const HISTORY_ON=PERSONAL_ON||/\/abqari-6-8-history-review\.html$/.test(location.pathname);
 const FAST_CONNECT_ON=HISTORY_ON||/\/abqari-6-7-fast-connect-review\.html$/.test(location.pathname);
@@ -117,11 +118,32 @@ function privateRagFetch(url,opts){
  return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});
 }
 
+// Preserve original math source for history, and never interpret model HTML.
+function abqMathNode(tex,display=false){
+ const node=document.createElement('span');node.className='brain-math'+(display?' brain-math-display':'');node.dir='ltr';
+ node.dataset.tex=String(tex).slice(0,4000);node.dataset.display=display?'1':'0';node.textContent=node.dataset.tex;
+ if(tex.length<=4000&&window.katex){try{window.katex.render(tex,node,{displayMode:display,throwOnError:true,trust:false,strict:'ignore',maxExpand:100,maxSize:20,output:'htmlAndMathml'});node.dataset.rendered='1'}catch{node.textContent=tex}}
+ return node;
+}
 function appendReadableAnswer(target,raw){
  const text=String(raw??'').replace(/\r\n?/g,'\n');
  const el=(tag,cls,parent)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(parent)parent.append(node);return node};
  // Render only a small Markdown subset via DOM text nodes, never model HTML.
  function inline(parent,line){
+  if(DISPLAY_ON){
+   const re=/(\x60[^\x60\n]+\x60|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g;
+   let last=0,match;
+   while((match=re.exec(line))){
+    plain(parent,line.slice(last,match.index));const token=match[0];
+    if(token.charCodeAt(0)===96){const code=el('code','',parent);code.textContent=token.slice(1,-1)}
+    else {const display=token.startsWith('\\[')||token.startsWith('$$'),n=token.startsWith('$')&&!display?1:2;parent.append(abqMathNode(token.slice(n,-n),display))}
+    last=re.lastIndex;
+   }
+   plain(parent,line.slice(last));return;
+  }
+  plain(parent,line);
+ }
+ function plain(parent,line){
   const parts=line.split(/(\*\*[^*\n]+\*\*|__[^_\n]+__|\x60[^\x60\n]+\x60|\*[^*\n]+\*|_[^_\n]+_)/g);
   for(const part of parts){
    const bold=part.startsWith('**')&&part.endsWith('**')||part.startsWith('__')&&part.endsWith('__');
@@ -141,7 +163,20 @@ function appendReadableAnswer(target,raw){
    const buf=[];while(i+1<lines.length&&!/^(\x60{3}|~{3})/.test(lines[i+1].trim()))buf.push(lines[++i]);if(i+1<lines.length)i++;
    const pre=el('pre','',content);const code=el('code','',pre);code.textContent=buf.join('\n');continue;
   }
+  if(DISPLAY_ON&&(trim.startsWith('\\[')||trim.startsWith('$$'))){
+   const left=trim.slice(0,2),right=left==='$$'?'$$':'\\]';let buf=trim.slice(2),j=i;
+   while(!buf.includes(right)&&j+1<lines.length)buf+='\n'+lines[++j];
+   const at=buf.indexOf(right);if(at>=0){content.append(abqMathNode(buf.slice(0,at).trim(),true));const tail=buf.slice(at+2).trim();if(tail)inline(el('p','',content),tail);i=j;continue}
+  }
   if(trim.includes('|')&&separator(lines[i+1])&&cells(trim).length===cells(lines[i+1]).length){
+   if(DISPLAY_ON){
+    const headers=cells(trim),wrap=el('div','brain-vertical-table',content);wrap.setAttribute('aria-label','جدول مرتب عموديًا');i++;
+    while(i+1<lines.length&&lines[i+1].includes('|')&&cells(lines[i+1]).length===headers.length){
+     const values=cells(lines[++i]),row=el('section','brain-table-card',wrap);
+     headers.forEach((header,j)=>{const field=el('div','brain-table-field',row);inline(el('strong','brain-table-label',field),header);inline(el('div','brain-table-value',field),values[j])});
+    }
+    continue;
+   }
    const headers=cells(trim),wrap=el('div','brain-table-scroll',content);wrap.tabIndex=0;wrap.setAttribute('aria-label','جدول قابل للتمرير أفقيًا');
    const table=el('table','brain-answer-table',wrap),thead=el('thead','',table),head=el('tr','',thead);
    headers.forEach(h=>{const th=el('th','',head);th.scope='col';inline(th,h)});const tbody=el('tbody','',table);i++;
@@ -170,6 +205,7 @@ function showBrainSources(box,sources){
 }
 if(BRAIN_ON){
  const style=document.createElement('style');style.textContent='.brain-readable{min-width:0;overflow-wrap:anywhere;line-height:1.8;white-space:normal}.brain-readable p{margin:.55em 0;white-space:pre-wrap}.brain-readable h3{font-size:1.06em;margin:.9em 0 .4em}.brain-readable ul,.brain-readable ol{padding-inline-start:1.5em;margin:.6em 0}.brain-readable li{margin:.2em 0}.brain-readable pre{max-width:100%;overflow:auto;white-space:pre;direction:ltr;text-align:left;background:#7782a41c;padding:12px;border-radius:10px}.brain-readable code{font-size:.86em;overflow-wrap:anywhere}.brain-table-scroll{overflow-x:auto;max-width:100%;margin:12px 0;border:1px solid #9486dd55;border-radius:10px}.brain-answer-table{border-collapse:collapse;width:100%;min-width:260px;font-size:.88em;text-align:start}.brain-answer-table th,.brain-answer-table td{padding:9px 10px;text-align:start;vertical-align:top;border-bottom:1px solid #9486dd33}.brain-answer-table th{background:#9486dd20}.brain-sources{margin:12px 0 4px;padding:10px;border:1px solid #9486dd55;border-radius:12px}.brain-sources summary{cursor:pointer;font-weight:bold;font-size:.9em}.brain-source{display:block!important;margin:8px 0;padding:10px;border-radius:8px;background:#9486dd16;text-decoration:none!important;overflow-wrap:anywhere}.brain-source strong,.brain-source small{display:block}.brain-source small{opacity:.8;font-size:.75em;margin-top:4px;text-align:start}.brain-source:focus-visible,.brain-table-scroll:focus-visible{outline:2px solid #a78bfa}';
+ if(DISPLAY_ON)style.textContent+='.brain-vertical-table{display:grid;gap:10px;margin:12px 0;min-width:0;max-width:100%}.brain-table-card{border:1px solid #9486dd55;border-radius:12px;background:#9486dd0b;padding:10px;min-width:0}.brain-table-field{padding:7px 0;border-bottom:1px solid #9486dd22;min-width:0}.brain-table-field:last-child{border:0}.brain-table-label{display:block;font-size:.8em;color:#c9b9fa;margin-bottom:3px}.brain-table-value{min-width:0;overflow-wrap:anywhere;white-space:normal}.brain-math{direction:ltr;unicode-bidi:isolate;max-width:100%;vertical-align:middle;overflow-wrap:anywhere}.brain-math-display{display:block;overflow-x:auto;overflow-y:hidden;max-width:100%;padding:7px 0;text-align:center}.brain-math-display .katex-display{margin:.3em 0}.brain-math .katex{font-size:1em}.brain-math:not(.brain-math-display){display:inline-block;max-width:100%;overflow-x:auto}';
  document.head.append(style);
 }
 
@@ -191,7 +227,7 @@ function classify(value){
 }
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';if(f.ambiguous)answer+=' هل تريد عدد الآيات، أم عرض آيات من سورة معينة؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
 function hold(value,reason=''){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(reason||'لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
-const savedChats=HISTORY_ON?mountAbqariHistory({area,form,input,chatPanel,history,getContext:()=>({lastLocal,lastSurah,lastQuestion}),setContext:c=>{lastLocal=c.lastLocal;lastSurah=c.lastSurah;lastQuestion=c.lastQuestion},isBusy:()=>busy||ragChecking,stopAudio:()=>{if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true},readButton:attachReadButton}):null;
+const savedChats=HISTORY_ON?mountAbqariHistory({area,form,input,chatPanel,history,getContext:()=>({lastLocal,lastSurah,lastQuestion}),setContext:c=>{lastLocal=c.lastLocal;lastSurah=c.lastSurah;lastQuestion=c.lastQuestion},isBusy:()=>busy||ragChecking,stopAudio:()=>{if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true},readButton:attachReadButton,freshOnOpen:DISPLAY_ON,mathRenderer:DISPLAY_ON?abqMathNode:null}):null;
 const personalMemory=PERSONAL_ON?mountAbqariPersonalMemory(EXPANDED_ON):null;
 form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const remembered=personalMemory?.command(value);
