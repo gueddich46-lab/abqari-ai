@@ -1,7 +1,7 @@
 // Explicit, device-local personal memory. Not chat history, no hidden extraction.
 const ABQ_MEMORY_KEY='abqari.personal-memory.v1',ABQ_MEMORY_MAX=12,ABQ_MEMORY_CHARS=180;
 function abqMemoryCommand(text){
- const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر أنني|تذك[ّ]?ر أني|remember that)\s*[:：،]?\s*(.*)$/iu);
+ const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر أنني|تذك[ّ]?ر أني|remember that)(?:\s*[:：،]\s*|\s+|$)(.*)$/iu);
  return m?m[1].trim():null;
 }
 function validAbqMemory(data){
@@ -25,7 +25,8 @@ function createAbqMemory(storage){
  };
 }
 function mountAbqariPersonalMemory(){
- const memory=createAbqMemory(localStorage),node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+ let storage;try{storage=localStorage}catch{storage={getItem(){throw Error('التخزين المحلي غير متاح.')},setItem(){throw Error('التخزين المحلي غير متاح.')}}}
+ const memory=createAbqMemory(storage),node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const panel=node('dialog');panel.className='abq-history-panel abq-personal-panel';panel.setAttribute('aria-label','الذاكرة الشخصية');
  const top=node('div');top.className='abq-history-head';const close=node('button','رجوع');close.type='button';top.append(node('strong','الذاكرة الشخصية'),close);
  const privacy=node('p','لا تُحفظ معلومات تلقائيًا. احفظ ما تريد أن يتذكره عبقري فقط. المعلومات محفوظة على هذا المتصفح، وعند تفعيل استخدامها تُرسل إلى محرك الذكاء الاصطناعي مع السؤال. لا تحفظ كلمات المرور أو البيانات الحساسة. حذف معلومة لا يحذف نصها من سجل المحادثات.');privacy.className='abq-history-note';
