@@ -59,8 +59,9 @@ async function requestSemanticIntent(question,history,local,endpoint,fetcher=fet
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
 }
-async function requestBrain(question,history,local,endpoint,fetcher=fetch){
- const res=await fetcher(endpoint+'/brain',{method:'POST',headers:{'Content-Type':'application/json'},body:semanticIntentBody(question,history,local),signal:AbortSignal.timeout(90000)});
+async function requestBrain(question,history,local,endpoint,fetcher=fetch,style){
+ let body=semanticIntentBody(question,history,local);if(style==='warm')body=JSON.stringify({...JSON.parse(body),style:'warm'});
+ const res=await fetcher(endpoint+'/brain',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(90000)});
  if(!res.ok){
   let detail={};try{detail=await res.json()}catch{}
   const messages={401:'رمز INTENT_TOKEN غير صحيح (401).',403:'رفض الخادم الاتصال (403).',429:'بلغت الخدمة حد الاستخدام مؤقتًا (429).',503:'المحرك الرئيسي غير متاح (503).',504:'انتهت مهلة الاتصال (504).'};
