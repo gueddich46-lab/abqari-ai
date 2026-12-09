@@ -45,7 +45,7 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
  const note=node('p','محفوظة على هذا المتصفح فقط. لا تتم مزامنتها بين الأجهزة. حذف بيانات الموقع يحذف السجل. تُرسل الأسئلة والسياق الأخير إلى خدمة الذكاء الاصطناعي.','abq-history-note');
  const status=node('div',null,'abq-history-status');status.setAttribute('role','status');
  const list=node('div');list.id='abq-history-list';panel.append(head,fresh,search,note,status,list);document.body.append(panel);
- const trigger=node('button','☰ المحادثات','abq-history-trigger');trigger.type='button';trigger.setAttribute('aria-label','سجل المحادثات');chatPanel.querySelector('.conversation-heading').prepend(trigger);
+ const trigger=node('button','☰','abq-history-trigger');trigger.type='button';trigger.title='سجل المحادثات';trigger.setAttribute('aria-label','سجل المحادثات');chatPanel.querySelector('.conversation-heading').prepend(trigger);
  const alert=node('div',null,'abq-history-alert');alert.setAttribute('role','status');alert.hidden=true;chatPanel.querySelector('.conversation-heading').after(alert);
  function warn(s){status.textContent=s;alert.textContent=s;alert.hidden=!s}
  try{
