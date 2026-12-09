@@ -26,24 +26,32 @@ async function verifySession(value,secret,now=Date.now()){
 function ready(env){return typeof env.INTENT_SERVICE?.fetch==='function'&&typeof env.MEMORY_SERVICE?.fetch==='function'&&typeof env.TRIAL_BUDGET?.idFromName==='function'&&typeof env.TRIAL_BUDGET?.get==='function'&&['TURNSTILE_SECRET','SESSION_SECRET','INTENT_TOKEN','MEMORY_TOKEN'].every(k=>typeof env[k]==='string'&&env[k].length>=24)&&typeof env.TURNSTILE_SITE_KEY==='string'&&env.TURNSTILE_SITE_KEY.length>=10&&['SESSION_LIMIT','IP_LIMIT','REQUEST_LIMIT'].every(k=>typeof env[k]?.limit==='function')}
 function configured(env){return env.GATEWAY_ENABLED==='true'&&ready(env)}
 
-// One persistent global budget, shared by all locations, IPs and sessions.
-// No public reset. A new test requires an explicit reviewed code change.
+// One persistent global budget, shared across all locations, IPs and sessions.
+// Calendar day in Tunisia (UTC+01:00). Keep the same object and storage key;
+// previous trial usage from the same day counts toward the daily limit.
+const DAILY_MS=86400000,TUNIS_OFFSET=3600000;
+const budgetDay=now=>Math.floor((now+TUNIS_OFFSET)/DAILY_MS);
+function dailyBudget(data,now){
+ if(data==null)return {started:now,sessions:0,forwards:0};
+ if(!Number.isSafeInteger(data.started)||data.started<0||!Number.isSafeInteger(data.sessions)||data.sessions<0||!Number.isSafeInteger(data.forwards)||data.forwards<0)throw Error('Invalid budget state');
+ const oldDay=budgetDay(data.started),today=budgetDay(now);
+ if(oldDay>today||data.started>now)throw Error('Budget clock moved backwards');
+ return oldDay===today?data:{started:now,sessions:0,forwards:0};
+}
 export class GatewayTrialBudget {
  constructor(state){this.storage=state.storage}
  async fetch(request){
   const path=new URL(request.url).pathname;
   if(request.method==='GET'&&path==='/inspect'){
-   const data=await this.storage.get('trial-v1');
-   const usable=!data||(Date.now()-data.started<30*60*1000&&data.sessions<8&&data.forwards<30);
-   return new Response(null,{status:usable?204:429});
+   const data=dailyBudget(await this.storage.get('trial-v1'),Date.now());
+   return new Response(null,{status:data.sessions<8&&data.forwards<30?204:429});
   }
   if(request.method!=='POST'||!['/session','/forward'].includes(path))return new Response(null,{status:404});
   const kind=path==='/session'?'sessions':'forwards';
   const cap=kind==='sessions'?8:30;
   const allowed=await this.storage.transaction(async tx=>{
-   const now=Date.now();
-   const data=await tx.get('trial-v1')||{started:now,sessions:0,forwards:0};
-   if(now-data.started>=30*60*1000||data[kind]>=cap)return false;
+   const data=dailyBudget(await tx.get('trial-v1'),Date.now());
+   if(data[kind]>=cap)return false;
    data[kind]++;await tx.put('trial-v1',data);return true;
   });
   return new Response(null,{status:allowed?204:429});
@@ -75,7 +83,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v6',budget,signing,transport:'service-binding'});
+  return reply({...base,probe:'v7',budget,signing,transport:'service-binding',quota:'daily-tunis',dailySessions:8,dailyForwards:30});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
