@@ -1,46 +1,89 @@
 // Explicit, device-local personal memory. Not chat history, no hidden extraction.
 const ABQ_MEMORY_KEY='abqari.personal-memory.v1',ABQ_MEMORY_MAX=12,ABQ_MEMORY_CHARS=180;
+
+const ABQ_MEMORY_V2='abqari.personal-memory.v2',ABQ_MEMORY_CATEGORIES=['شخصية','هوايات وتفضيلات','عائلة وأصدقاء','عمل ومشاريع','دراسة ومعرفة','أهداف','متنوعة'];
+const abqNorm=t=>String(t).normalize('NFKC').replace(/[\p{M}\u0640]/gu,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const abqStop=new Set('انا انني اني ان هو هي في من علي عن ما ماذا شنو شنوه شنوة هل الذي التي اللي و او لي عندي عندك سجل احفظ تذكر تتذكر تعرف تعرفني نحب احب يحب the a is my i me what do you about'.split(' ').map(abqNorm));
+const abqTerms=t=>abqNorm(t).split(' ').filter(x=>x.length>1&&!abqStop.has(x)).map(x=>x.replace(/^(?:وال|بال|لل|ال)(?=.{3})/u,''));
+const abqConcepts=[
+ ['هواية','هواياتي','هواياتي المفضلة','هوايه','اهتمامات','تفضيلات','احب','نحب','نعشق','أفضل','افضل','مفضلة','hobby','hobbies','passion','loisir','préférence'],
+ ['اسمي','اسم','اسمه','اسمو','تسمية','name','nom'],
+ ['عمل','شغل','مهنة','خدمة','نخدم','وظيفة','مهنة','profession','job','work'],
+ ['مشروع','مشاريع','تطبيق','تطبيقات','برمجة','كود','برامج','software','project','application'],
+ ['عائلة','عائلتي','عايلة','أمي','والدتي','بابا','أبي','والدي','أخي','أختي','زوجة','صديق','اصدقاء','family','famille'],
+ ['دراسة','أدرس','نقرا','تعلم','مدرسة','جامعة','شهادة','study','études'],
+ ['هدف','اهداف','طموح','حلم','مستقبل','نخطط','أريد','اريد','goal','objectif'],
+ ['ميلاد','ولدت','مولود','عمر','عمري','عيد ميلاد','birthday','age','naissance'],
+ ['مدينة','نسكن','اسكن','بلد','عنوان','مكان','مدينة','location','city','ville'],
+ ['لون','ألوان','الوان','color','colour','couleur'],
+ ['طعام','اكل','مأكولات','نأكل','ناكل','وجبة','food','repas']
+].map(g=>g.map(abqNorm));
+function abqCategory(text){
+ const n=abqNorm(text);
+ const hits=i=>abqConcepts[i].some(x=>n.includes(x));
+ return hits(4)?'عائلة وأصدقاء':hits(3)||hits(2)?'عمل ومشاريع':hits(5)?'دراسة ومعرفة':hits(6)?'أهداف':hits(0)||hits(9)||hits(10)?'هوايات وتفضيلات':hits(1)||hits(7)||hits(8)?'شخصية':'متنوعة';
+}
+function abqRankMemory(notes,query,limit=12){
+ if(notes.length<=limit)return notes.map(n=>n.text);
+ const terms=[...new Set(abqTerms(query))],q=abqNorm(query);
+ const groups=abqConcepts.filter(g=>g.some(x=>q.includes(x)));
+ return notes.map((n,i)=>{
+  const t=abqNorm(n.text),words=abqTerms(n.text);
+  let score=terms.reduce((s,k)=>s+(words.includes(k)?5:k.length>=3&&words.some(w=>w.includes(k)||k.includes(w)&&w.length>=3)?2:0),0);
+  for(const g of groups)if(g.some(x=>t.includes(x)))score+=2;
+  if(n.category&&q.includes(abqNorm(n.category)))score+=2;
+  return {text:n.text,i,score};
+ }).filter(n=>n.score>0).sort((a,b)=>b.score-a.score||b.i-a.i).slice(0,limit).map(n=>n.text);
+}
+
 function abqMemoryCommand(text){
  const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر أنني|تذك[ّ]?ر أني|remember that)(?:\s*[:：،]\s*|\s+|$)(.*)$/iu);
  return m?m[1].trim():null;
 }
-function validAbqMemory(data){
- return !!(data&&typeof data.enabled==='boolean'&&Array.isArray(data.notes)&&data.notes.length<=ABQ_MEMORY_MAX&&data.notes.every(n=>n&&typeof n.id==='string'&&typeof n.text==='string'&&n.text.trim()&&n.text.length<=ABQ_MEMORY_CHARS)&&new Set(data.notes.map(n=>n.id)).size===data.notes.length);
+function validAbqMemory(data,max=ABQ_MEMORY_MAX){
+ return !!(data&&typeof data.enabled==='boolean'&&Array.isArray(data.notes)&&data.notes.length<=max&&data.notes.every(n=>n&&typeof n.id==='string'&&typeof n.text==='string'&&n.text.trim()&&n.text.length<=ABQ_MEMORY_CHARS&&(n.category===undefined||ABQ_MEMORY_CATEGORIES.includes(n.category)))&&new Set(data.notes.map(n=>n.id)).size===data.notes.length);
 }
-function createAbqMemory(storage){
+function createAbqMemory(storage,expanded=false){
+ const key=expanded?ABQ_MEMORY_V2:ABQ_MEMORY_KEY,max=expanded?1000:ABQ_MEMORY_MAX;
  function load(){
-  const raw=storage.getItem(ABQ_MEMORY_KEY);
+  let raw=storage.getItem(key);
+  if(raw===null&&expanded){const old=storage.getItem(ABQ_MEMORY_KEY);if(old!==null){const data=JSON.parse(old);if(!validAbqMemory(data))throw Error('تعذر نقل الذاكرة القديمة.');data.notes=data.notes.map(n=>({...n,category:abqCategory(n.text)}));raw=JSON.stringify(data);storage.setItem(key,raw)}}
   if(raw===null)return {enabled:true,notes:[]};
-  const data=JSON.parse(raw);if(!validAbqMemory(data))throw Error('تعذر قراءة الذاكرة. لم يتم استبدالها.');return data;
+  const data=JSON.parse(raw);if(!validAbqMemory(data,max))throw Error('تعذر قراءة الذاكرة. لم يتم استبدالها.');return data;
  }
- function update(fn){const data=load();fn(data);if(!validAbqMemory(data))throw Error('معلومات غير صالحة للذاكرة.');storage.setItem(ABQ_MEMORY_KEY,JSON.stringify(data));return data}
+ function update(fn){const data=load();fn(data);if(!validAbqMemory(data,max))throw Error('معلومات غير صالحة للذاكرة.');storage.setItem(key,JSON.stringify(data));return data}
  function clean(text){text=String(text).trim();if(!text||text.length>ABQ_MEMORY_CHARS)throw Error('اكتب معلومة واضحة من 1 إلى 180 حرفًا.');return text}
  return {
-  load,context(){const data=load();return data.enabled?data.notes.map(n=>n.text):[]},
-  add(text){text=clean(text);return update(d=>{if(d.notes.some(n=>n.text===text))return;if(d.notes.length>=ABQ_MEMORY_MAX)throw Error('الذاكرة ممتلئة. احذف معلومة قديمة أولًا.');d.notes.push({id:crypto.randomUUID(),text})})},
-  edit(id,text){text=clean(text);return update(d=>{const n=d.notes.find(n=>n.id===id);if(n)n.text=text})},
+  load,max,context(query=''){const data=load();return data.enabled?(expanded?abqRankMemory(data.notes,query):data.notes.map(n=>n.text)):[]},
+  canSearch(){const d=load();return expanded&&d.enabled&&d.notes.length>12},
+  add(text,category){text=clean(text);return update(d=>{if(d.notes.some(n=>n.text===text))return;if(d.notes.length>=max)throw Error('الذاكرة ممتلئة. احذف معلومة قديمة أولًا.');d.notes.push({id:crypto.randomUUID(),text,...(expanded?{category:category||abqCategory(text)}:{})})})},
+  edit(id,text,category){text=clean(text);return update(d=>{const n=d.notes.find(n=>n.id===id);if(n){n.text=text;if(expanded)n.category=category||abqCategory(text)}})},
   remove(id){return update(d=>{d.notes=d.notes.filter(n=>n.id!==id)})},
   clear(){return update(d=>{d.notes=[]})},
   enable(value){return update(d=>{d.enabled=!!value})}
  };
 }
-function mountAbqariPersonalMemory(){
+function mountAbqariPersonalMemory(expanded=false){
  let storage;try{storage=localStorage}catch{storage={getItem(){throw Error('التخزين المحلي غير متاح.')},setItem(){throw Error('التخزين المحلي غير متاح.')}}}
- const memory=createAbqMemory(storage),node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+ const memory=createAbqMemory(storage,expanded),node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const panel=node('dialog');panel.className='abq-history-panel abq-personal-panel';panel.setAttribute('aria-label','الذاكرة الشخصية');
  const top=node('div');top.className='abq-history-head';const close=node('button','رجوع');close.type='button';top.append(node('strong','الذاكرة الشخصية'),close);
  const privacy=node('p','لا تُحفظ معلومات تلقائيًا. احفظ ما تريد أن يتذكره عبقري فقط. المعلومات محفوظة على هذا المتصفح، وعند تفعيل استخدامها تُرسل إلى محرك الذكاء الاصطناعي مع السؤال. لا تحفظ كلمات المرور أو البيانات الحساسة. حذف معلومة لا يحذف نصها من سجل المحادثات.');privacy.className='abq-history-note';
+ if(expanded)privacy.textContent='الحفظ محلي حتى 1000 معلومة. تُرسل فقط النتائج المحدودة إلى المحرك عند تفعيل الذاكرة. لا تحفظ بيانات حساسة. نُسخت ذاكرة 6.9 مرة واحدة؛ حذف معلومة هنا لا يحذف النسخة السابقة أو المحادثات التي وردت فيها.';
  const label=node('label'),toggle=node('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' استخدام الذاكرة في الإجابات'));
  const status=node('p');status.className='abq-history-status';status.setAttribute('role','status');
  const list=node('div');const add=node('button','＋ إضافة معلومة'),clear=node('button','مسح الذاكرة');add.type=clear.type='button';add.className='abq-history-new';
- panel.append(top,privacy,label,status,add,list,clear);document.body.append(panel);
+ const search=node('input');search.type='search';search.className='abq-history-search';search.placeholder='البحث في الذاكرة…';search.setAttribute('aria-label','البحث في الذاكرة');
+ const filter=node('select');filter.setAttribute('aria-label','تصنيف الذاكرة');filter.className='abq-history-search';for(const c of ['الكل',...ABQ_MEMORY_CATEGORIES]){const opt=node('option',c);opt.value=c;filter.append(opt)}
+ let shown=30;panel.append(top,privacy,label,status,add);if(expanded)panel.append(search,filter);panel.append(list,clear);document.body.append(panel);
  const entry=node('button','الذاكرة الشخصية 🧠');entry.type='button';entry.className='abq-history-new';
  const chats=document.querySelector('.abq-history-panel:not(.abq-personal-panel)');chats.querySelector('.abq-history-new').after(entry);
  function run(fn){try{fn();status.textContent='';render();return true}catch(e){status.textContent=e.message||'تعذر الحفظ.';return false}}
- function editor(id,text=''){
+ function editor(id,text='',category=''){
   list.querySelectorAll('.abq-history-edit').forEach(n=>n.remove());
   const box=node('div');box.className='abq-history-edit';const field=node('input');field.value=text;field.maxLength=ABQ_MEMORY_CHARS;field.placeholder='مثال: أحب البرمجة';field.setAttribute('aria-label','المعلومة الشخصية');
-  const save=node('button','حفظ المعلومة'),cancel=node('button','إلغاء');save.type=cancel.type='button';save.onclick=()=>run(()=>id?memory.edit(id,field.value):memory.add(field.value));cancel.onclick=()=>box.remove();box.append(field,save,cancel);list.prepend(box);field.focus();
+  const select=node('select');select.setAttribute('aria-label','تصنيف المعلومة');select.className='abq-history-search';for(const c of ['تلقائي',...ABQ_MEMORY_CATEGORIES]){const opt=node('option',c);opt.value=c;select.append(opt)}select.value=category||'تلقائي';
+  const save=node('button','حفظ المعلومة'),cancel=node('button','إلغاء');save.type=cancel.type='button';save.onclick=()=>run(()=>id?memory.edit(id,field.value,select.value==='تلقائي'?undefined:select.value):memory.add(field.value,select.value==='تلقائي'?undefined:select.value));cancel.onclick=()=>box.remove();box.append(field);if(expanded)box.append(select);box.append(save,cancel);list.prepend(box);field.focus();
  }
  function confirmAction(text,fn){
   list.querySelectorAll('.abq-history-edit').forEach(n=>n.remove());
@@ -49,18 +92,23 @@ function mountAbqariPersonalMemory(){
  function render(){
   list.replaceChildren();let data;try{data=memory.load()}catch(e){status.textContent=e.message||'تعذر قراءة الذاكرة.';toggle.disabled=add.disabled=clear.disabled=true;return}
   toggle.checked=data.enabled;
-  const count=node('p',data.notes.length+' / '+ABQ_MEMORY_MAX+' معلومات');count.className='abq-history-note';list.append(count);
-  for(const n of data.notes){
-   const row=node('div');row.className='abq-history-row';const value=node('span',n.text);value.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';const edit=node('button','تعديل'),del=node('button','حذف');edit.type=del.type='button';edit.onclick=()=>editor(n.id,n.text);del.onclick=()=>confirmAction('حذف هذه المعلومة؟',()=>memory.remove(n.id));row.append(value,edit,del);list.append(row);
+  const count=node('p',data.notes.length+' / '+memory.max+' معلومات');count.className='abq-history-note';list.append(count);
+  const q=abqNorm(search.value),matched=expanded?data.notes.filter(n=>(filter.value==='الكل'||(n.category||abqCategory(n.text))===filter.value)&&(!q||abqNorm(n.text).includes(q))):data.notes;
+  for(const n of matched.slice(0,expanded?shown:matched.length)){
+   const row=node('div');row.className='abq-history-row';const value=node('span',n.text);value.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';const edit=node('button','تعديل'),del=node('button','حذف');edit.type=del.type='button';if(expanded){const tag=node('small',n.category||abqCategory(n.text));tag.style.cssText='display:block;color:#bcb3e4;font-size:10px';value.append(tag)}edit.onclick=()=>editor(n.id,n.text,n.category);del.onclick=()=>confirmAction('حذف هذه المعلومة؟',()=>memory.remove(n.id));row.append(value,edit,del);list.append(row);
   }
+  if(expanded&&matched.length>shown){const more=node('button','عرض المزيد ('+Math.min(shown,matched.length)+' / '+matched.length+')');more.type='button';more.onclick=()=>{shown+=30;render()};list.append(more)}
+  if(expanded&&data.notes.length&&!matched.length)list.append(node('p','لا توجد نتائج مطابقة.'));
   if(!data.notes.length)list.append(node('p','قل لعبقري: سجل عندك أنني أحب البرمجة.'));
   clear.disabled=!data.notes.length;
  }
+ search.oninput=filter.onchange=()=>{shown=30;render()};
  entry.onclick=()=>{chats.close();render();panel.showModal()};close.onclick=()=>{panel.close();chats.showModal()};
  add.onclick=()=>editor(null);clear.onclick=()=>confirmAction('مسح جميع المعلومات الشخصية؟',()=>memory.clear());
  toggle.onchange=()=>{const checked=toggle.checked;if(!run(()=>memory.enable(checked)))render()};
  return {
-  context:()=>{try{return memory.context()}catch(e){status.textContent=e.message;return []}},
+  context:query=>{try{return memory.context(query)}catch(e){status.textContent=e.message;return []}},
+  canSearch:()=>{try{return memory.canSearch()}catch{return false}},
   command(text){const value=abqMemoryCommand(text);if(value===null)return null;if(!value)return 'ما المعلومة التي تريد حفظها؟ اكتب: سجل عندك ثم المعلومة.';
    try{const data=memory.add(value);return 'حفظت المعلومة في ذاكرتي على هذا الجهاز. ❤️'+(data.enabled?' سأستخدمها عند الحاجة في الإجابات القادمة.':' استخدام الذاكرة في الإجابات متوقف حاليًا. يمكنك تفعيله من القائمة.')}
    catch(e){return e.message||'تعذر حفظ المعلومة.'}
