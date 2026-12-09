@@ -48,4 +48,14 @@ const ex=await handleBrainExplain(req(evidence),env,reply,async(url,opts)=>{cons
 assert.deepEqual(ex.body,explanation);
 assert.equal((await handleBrainExplain(req(evidence),env,reply,async()=>out({content:JSON.stringify({points:[{text:'إجابة غير مرتبطة بالدليل.',ids:['q:2:999']}]})}))).status,502);
 assert.equal((await requestBrain(input.question,[],null,'https://example.invalid',async()=>({ok:true,json:async()=>direct.body}))).answer,direct.body.answer);
+
+const lookupRequest={...input,question:'شنوة الحاجة اللي نخدمها؟',style:'warm',memorySearch:'available'};
+const lookup=await handleBrain(req(lookupRequest),env,reply,async(url,opts)=>{const b=JSON.parse(opts.body);assert.equal(b.tools.length,3);assert.equal(b.tools.at(-1).function.name,'personal_memory_search');assert.match(b.messages[0].content,/only a shortlist/);return out(call('personal_memory_search','عمل مهنة وظيفة شغل'))});
+assert.deepEqual(lookup.body,{route:'personal-memory',query:'عمل مهنة وظيفة شغل',answer:''});
+const afterLookup=await handleBrain(req({...lookupRequest,memorySearch:'done',memory:['أعمل في متجر الملابس']}),env,reply,async(url,opts)=>{const b=JSON.parse(opts.body);assert.equal(b.tools.length,2);assert.match(b.messages[0].content,/limited results/);assert.match(b.messages[0].content,/أعمل في متجر الملابس/);return out({content:'تعمل في متجر الملابس.'})});
+assert.equal(afterLookup.body.answer,'تعمل في متجر الملابس.');
+assert.equal((await handleBrain(req({...lookupRequest,memorySearch:'done'}),env,reply,async()=>out(call('personal_memory_search','عمل')))).status,502);
+assert.equal((await handleBrain(req({...lookupRequest,memorySearch:'invalid'}),env,reply,async()=>{throw Error('invalid search reached provider')})).status,400);
+console.log('PASS_EXPANDED_MEMORY_CONTRACT: optional model-driven local lookup, bounded two-stage protocol, unchanged legacy routes; model mocked.');
+
 console.log('PASS_BRAIN_CONTRACT: native function calling, identity, optional tools, provider errors, source metadata, primary grounded synthesis. Provider mocked; no live claims.');
