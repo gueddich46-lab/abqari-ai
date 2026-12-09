@@ -6,6 +6,7 @@ workers_dev = true
 [vars]
 INTENT_ENABLED = "true"
 INTENT_MODEL = "openai/gpt-oss-120b"
+SEARCH_MODE = "tavily"
 
 [[ratelimits]]
 name = "INTENT_LIMITER"

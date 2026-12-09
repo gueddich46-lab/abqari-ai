@@ -99,3 +99,28 @@ for(const name of ['TimeoutError','AbortError']){
  assert.equal(count,2);assert.equal(timeout.status,504);
 }
 console.log('PASS_SEARCH_7_4: no incompatible citation flag, low search effort and smaller output cap, bounded fallback, no retry on timeout/quota/provider failures, no fabricated links; provider mocked.');
+
+const economyEnv={...env,SEARCH_MODE:'tavily',TAVILY_API_KEY:'TAVILY_TEST_ONLY'};
+let economyCalls=[];
+const economy=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{
+ economyCalls.push(url);const b=JSON.parse(opts.body);
+ if(url==='https://api.tavily.com/search'){
+  assert.equal(opts.headers.Authorization,'Bearer TAVILY_TEST_ONLY');
+  assert.equal(b.search_depth,'basic');assert.equal(b.max_results,3);assert.equal(b.auto_parameters,false);assert.equal(b.include_raw_content,false);assert.equal(b.include_answer,false);
+  return {ok:true,json:async()=>({results:[{url:'https://www.python.org/downloads/',title:'Python',content:'a'.repeat(10000)},{url:'javascript:alert(1)',title:'unsafe',content:'bad'},{url:'https://docs.python.org/3/',title:'Docs',content:'Release details'},{url:'https://example.org/ignored',title:'Ignored',content:'ignored'}]})};
+ }
+ assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
+ if(b.tool_choice==='auto')return out(call('internet_search','Python latest release'));
+ assert.equal(b.tools,undefined);assert.equal(b.tool_choice,undefined);assert.equal(b.reasoning_effort,'low');assert.equal(b.max_completion_tokens,1200);
+ const p=JSON.parse(b.messages[1].content);assert.equal(p.sources.length,2);assert.equal(p.sources[0].excerpt.length,650);assert.equal(p.sources[1].host,'docs.python.org');
+ return out({content:'النتيجة من الموقع الرسمي [1].'});
+});
+assert.equal(economy.status,200);assert.deepEqual(economyCalls,['https://api.groq.com/openai/v1/chat/completions','https://api.tavily.com/search','https://api.groq.com/openai/v1/chat/completions']);assert.equal(economy.body.sources.length,2);
+let failedCalls=0;
+const noFallback=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{failedCalls++;if(url==='https://api.tavily.com/search')return {ok:false,status:429};assert.equal(JSON.parse(opts.body).tool_choice,'auto');return out(call('internet_search','Python'))});
+assert.equal(noFallback.status,429);assert.equal(failedCalls,2);
+const noKey=await handleBrain(req(browserRequest),{...env,SEARCH_MODE:'tavily'},reply,async(url,opts)=>{assert.equal(JSON.parse(opts.body).tool_choice,'auto');return out(call('internet_search','Python'))});
+assert.equal(noKey.status,503);
+const noEvidence=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>url==='https://api.tavily.com/search'?{ok:true,json:async()=>({results:[]})}:out(call('internet_search','Python')));
+assert.equal(noEvidence.status,502);
+console.log('PASS_ECONOMY_7_5: bounded evidence, one Tavily basic search, no built-in browser fallback, no successful result without sources; mocked providers.');
