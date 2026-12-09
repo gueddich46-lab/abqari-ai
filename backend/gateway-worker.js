@@ -29,7 +29,7 @@ function configured(env){return env.GATEWAY_ENABLED==='true'&&ready(env)}
 // One persistent global budget, shared across all locations, IPs and sessions.
 // Calendar day in Tunisia (UTC+01:00). Keep the same object and storage key;
 // previous trial usage from the same day counts toward the daily limit.
-const DAILY_MS=86400000,TUNIS_OFFSET=3600000;
+const DAILY_MS=86400000,TUNIS_OFFSET=3600000,DAILY_SESSIONS=50,DAILY_FORWARDS=300;
 const budgetDay=now=>Math.floor((now+TUNIS_OFFSET)/DAILY_MS);
 function dailyBudget(data,now){
  if(data==null)return {started:now,sessions:0,forwards:0};
@@ -44,11 +44,11 @@ export class GatewayTrialBudget {
   const path=new URL(request.url).pathname;
   if(request.method==='GET'&&path==='/inspect'){
    const data=dailyBudget(await this.storage.get('trial-v1'),Date.now());
-   return new Response(null,{status:data.sessions<8&&data.forwards<30?204:429});
+   return new Response(null,{status:data.sessions<DAILY_SESSIONS&&data.forwards<DAILY_FORWARDS?204:429});
   }
   if(request.method!=='POST'||!['/session','/forward'].includes(path))return new Response(null,{status:404});
   const kind=path==='/session'?'sessions':'forwards';
-  const cap=kind==='sessions'?8:30;
+  const cap=kind==='sessions'?DAILY_SESSIONS:DAILY_FORWARDS;
   const allowed=await this.storage.transaction(async tx=>{
    const data=dailyBudget(await tx.get('trial-v1'),Date.now());
    if(data[kind]>=cap)return false;
@@ -83,7 +83,7 @@ async function handleGateway(request,env,fetcher=(...args)=>globalThis.fetch(...
   let budget='unavailable',signing=false;
   try{const stub=env.TRIAL_BUDGET.get(env.TRIAL_BUDGET.idFromName('abqari-6.6-first-live-trial'));const res=await stub.fetch('https://budget.internal/inspect');budget=res.status===204?'ready':res.status===429?'exhausted':'unavailable'}catch(e){console.warn('gateway-probe-budget',e instanceof Error?e.name:'Error')}
   try{const token=await issueSession(env.SESSION_SECRET,now);signing=!!await verifySession(token,env.SESSION_SECRET,now)}catch(e){console.warn('gateway-probe-signing',e instanceof Error?e.name:'Error')}
-  return reply({...base,probe:'v7',budget,signing,transport:'service-binding',quota:'daily-tunis',dailySessions:8,dailyForwards:30});
+  return reply({...base,probe:'v7.1',budget,signing,transport:'service-binding',quota:'daily-tunis',dailySessions:DAILY_SESSIONS,dailyForwards:DAILY_FORWARDS});
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
