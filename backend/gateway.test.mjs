@@ -54,8 +54,8 @@ let clock=Date.UTC(2026,11,8,22,0,0);
 Date.now=()=>clock;
 try{
  assert.equal((await inspect()).status,204);assert.equal(store.size,0);
- const sessionResults=await Promise.all(Array.from({length:12},()=>reserve('session')));assert.equal(sessionResults.filter(x=>x.status===204).length,8);
- const forwardResults=await Promise.all(Array.from({length:40},()=>reserve('forward')));assert.equal(forwardResults.filter(x=>x.status===204).length,30);
+ const sessionResults=await Promise.all(Array.from({length:60},()=>reserve('session')));assert.equal(sessionResults.filter(x=>x.status===204).length,50);
+ const forwardResults=await Promise.all(Array.from({length:320},()=>reserve('forward')));assert.equal(forwardResults.filter(x=>x.status===204).length,300);
  assert.equal((await inspect()).status,429);
  const persisted=new GatewayTrialBudget({storage});
  assert.equal((await persisted.fetch(new Request('https://budget.internal/forward',{method:'POST'}))).status,429);
@@ -65,10 +65,10 @@ try{
  assert.equal((await reserve('forward')).status,429);
  clock++; // midnight Tunisia
  assert.equal((await inspect()).status,204);
- assert.equal(store.get('trial-v1').forwards,30); // probe is read-only
- const next=await Promise.all(Array.from({length:40},()=>reserve('forward')));assert.equal(next.filter(x=>x.status===204).length,30);
+ assert.equal(store.get('trial-v1').forwards,300); // probe is read-only
+ const next=await Promise.all(Array.from({length:320},()=>reserve('forward')));assert.equal(next.filter(x=>x.status===204).length,300);
  assert.equal(store.get('trial-v1').sessions,0);
- const nextSessions=await Promise.all(Array.from({length:12},()=>reserve('session')));assert.equal(nextSessions.filter(x=>x.status===204).length,8);
+ const nextSessions=await Promise.all(Array.from({length:60},()=>reserve('session')));assert.equal(nextSessions.filter(x=>x.status===204).length,50);
  assert.equal((await inspect()).status,429);
  clock+=86400000;
  assert.equal((await reserve('session')).status,204);assert.equal(store.get('trial-v1').forwards,0);
@@ -81,7 +81,7 @@ try{
  assert.equal((await reserve('reset')).status,404);
 }finally{Date.now=realNow}
 const probe=await (await run(new Request('https://gateway.invalid/health?probe=1'))).json();
-assert.equal(probe.probe,'v7');assert.equal(probe.quota,'daily-tunis');assert.equal(probe.dailySessions,8);assert.equal(probe.dailyForwards,30);assert.equal(probe.transport,'service-binding');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
+assert.equal(probe.probe,'v7.1');assert.equal(probe.quota,'daily-tunis');assert.equal(probe.dailySessions,50);assert.equal(probe.dailyForwards,300);assert.equal(probe.transport,'service-binding');assert.equal(probe.budget,'ready');assert.equal(probe.signing,true);
 const broken={idFromName:()=> 'trial',get:()=>({fetch:async()=>{throw Error('private fake test data')}})};
 const failure=await run(request('/session',{token:'pass'}),{...env,TRIAL_BUDGET:broken});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Gateway unavailable',stage:'budget-session'});
 const failure2=await run(request('/session',{token:'pass'}),env,async()=>{throw Error('private fake test data')});assert.equal(failure2.status,503);assert.deepEqual(await failure2.json(),{error:'Verification unavailable',stage:'turnstile'});
@@ -95,5 +95,5 @@ assert.equal(redirects,2);
 const rejected=await run(request('/session',{token:'pass'}),env,async()=>Response.json({success:false,'error-codes':['invalid-input-response','private fake data']},{status:400}));assert.equal(rejected.status,403);assert.deepEqual(await rejected.json(),{error:'Verification failed'});
 const badSecret=await run(request('/session',{token:'pass'}),env,async()=>Response.json({success:false,'error-codes':['invalid-input-secret']},{status:400}));assert.equal(badSecret.status,503);
 console.log('PASS_WORKER_REDIRECT_COMPAT: manual redirects rejected for verification and upstream.');
-console.log('PASS_DAILY_BUDGET: 8 sessions and 30 upstream requests per Tunisia calendar day, same-day carryover, concurrent midnight renewal, no public reset, fail-closed; mocked storage.');
+console.log('PASS_DAILY_BUDGET: 50 sessions and 300 upstream requests per Tunisia calendar day, same-day carryover, concurrent midnight renewal, no public reset, fail-closed; mocked storage.');
 console.log('PASS_GATEWAY: server-verified challenge, signed expiration, fixed upstream paths, private credentials, body bounds, rate limits and disabled default; mocks only.');
