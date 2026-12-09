@@ -78,7 +78,7 @@ async function webMock(withSources=true){
   if(url.endsWith('/models'))return {ok:true,json:async()=>({data:[{id:'openai/gpt-oss-120b'}]})};
   const body=JSON.parse(opts.body);
   if(body.response_format){stages.push('route');assert.match(body.messages[0].content,/newest message has priority/);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(webPlan)}}]})}}
-  stages.push('search');assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.tool_choice,'required');assert.equal(body.response_format,undefined);
+  stages.push('search');assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.tool_choice,'required');assert.equal(body.response_format,undefined);assert.equal(Object.hasOwn(body,'citation_options'),false);assert.equal(body.reasoning_effort,'low');assert.equal(body.max_completion_tokens,3072);
   return {ok:true,json:async()=>({choices:[{message:{content:webResult.answer,executed_tools:withSources?[{type:'browser_search',browser_results:[...webResult.sources,{url:'javascript:alert(1)',title:'unsafe'}]}]:[]}}]})};
  },now);
  assert.deepEqual(stages,['route','search']);

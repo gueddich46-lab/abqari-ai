@@ -32,7 +32,7 @@ let stages=[];
 const web=await handleBrain(req({...input,question:'ابحث عن مواقع عن الذرة'}),env,reply,async(url,opts)=>{
  const body=JSON.parse(opts.body);
  if(body.tool_choice==='auto'){stages.push('main');return out(call('internet_search','مواقع عن الذرة'))}
- stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.citation_options,'enabled');assert.equal(body.reasoning_effort,'medium');assert.equal(body.temperature,1);assert.match(body.messages[0].content,/event and publication dates/);assert.equal(body.response_format,undefined);
+ stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(Object.hasOwn(body,'citation_options'),false);assert.equal(body.reasoning_effort,'low');assert.equal(body.max_completion_tokens,3072);assert.equal(body.temperature,1);assert.match(body.messages[0].content,/event and publication dates/);assert.equal(body.response_format,undefined);
  return out({content:'مصدر علمي عن الذرة.',executed_tools:[{type:'function',name:'browser.search',search_results:{results:[{title:'مصدر',url:'https://example.org/atom'},{title:'مكرر',url:'https://example.org/atom/?utm_source=test#intro'},{title:'سيئ',url:'javascript:alert(1)'}]}}]});
 });
 assert.deepEqual(stages,['main','search']);assert.equal(web.body.sources[0].url,'https://example.org/atom');assert.equal(web.body.sources.length,1);
@@ -81,16 +81,21 @@ const fallback=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>
 });
 assert.equal(requests.length,3);
 assert.equal(requests[2].url,'https://api.groq.com/openai/v1/responses');
-assert.deepEqual(requests[2].b.tools,[{type:'browser_search'}]);assert.equal(requests[2].b.tool_choice,'required');assert.equal(requests[2].b.reasoning.effort,'medium');
+assert.deepEqual(requests[2].b.tools,[{type:'browser_search'}]);assert.equal(requests[2].b.tool_choice,'required');assert.equal(requests[2].b.reasoning.effort,'low');assert.equal(requests[2].b.max_output_tokens,3072);assert.equal(Object.hasOwn(requests[2].b,'citation_options'),false);
 assert.equal(fallback.body.route,'web');assert.deepEqual(fallback.body.sources,[{url:'https://www.python.org/downloads/',title:'Python'}]);
 assert.equal(fallback.body.answer,'النتيجة من المصدر الرسمي.');
 const providerFallback=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>url.endsWith('/responses')?{ok:true,json:async()=>fallbackReply}:JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):{ok:false,status:400});
 assert.equal(providerFallback.body.route,'web');
-for(const status of [401,402,403,429]){
+for(const status of [401,402,403,408,429,500,503,504]){
  let count=0;
  const failure=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>{count++;assert.ok(!url.endsWith('/responses'));return JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):{ok:false,status}});
- assert.equal(count,2);assert.equal(failure.status,status===429?429:502);assert.equal(failure.body.providerStatus,status);
+ assert.equal(count,2);assert.equal(failure.status,status===429?429:[408,504].includes(status)?504:502);assert.equal(failure.body.providerStatus,status);
 }
 const noSources=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>url.endsWith('/responses')?{ok:true,json:async()=>({status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'https://example.org/fake',annotations:[]}]}]})}:JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','Python')):out({content:'https://example.org/fake'}));
 assert.equal(noSources.status,502);assert.equal(noSources.body.diagnostic,'responses_missing_sources');
-console.log('PASS_SEARCH_7_3: documented chat search, verified Responses citation fallback, no retry on authentication/billing/rate limits, no fabricated links; provider mocked.');
+for(const name of ['TimeoutError','AbortError']){
+ let count=0;
+ const timeout=await handleBrain(req(browserRequest),env,reply,async(url,opts)=>{count++;assert.ok(!url.endsWith('/responses'));if(JSON.parse(opts.body).tool_choice==='auto')return out(call('internet_search','Python'));throw Object.assign(new Error('aborted'),{name});});
+ assert.equal(count,2);assert.equal(timeout.status,504);
+}
+console.log('PASS_SEARCH_7_4: no incompatible citation flag, low search effort and smaller output cap, bounded fallback, no retry on timeout/quota/provider failures, no fabricated links; provider mocked.');
