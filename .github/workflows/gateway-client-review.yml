@@ -1,7 +1,7 @@
 name: Test automatic Abqari connection (no deployment)
 on:
   push:
-    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review, abqari-6-8-history-review, abqari-6-9-memory-review]
+    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review, abqari-6-8-history-review, abqari-6-9-memory-review, abqari-7-0-memory-review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,4 +30,5 @@ jobs:
           node backend/browser-gateway-review.mjs --fast
           node backend/browser-gateway-review.mjs --history
           node backend/browser-gateway-review.mjs --personal
+          node backend/browser-gateway-review.mjs --expanded
           node backend/browser-live-review.mjs --tafsir --interface-bare-review
