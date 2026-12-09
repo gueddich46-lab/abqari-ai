@@ -1,8 +1,8 @@
 // Version 6.8: local conversations, never credentials or raw HTML.
-function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setContext,isBusy,stopAudio,readButton}){
+function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setContext,isBusy,stopAudio,readButton,freshOnOpen=false,mathRenderer=null}){
  const KEY='abqari.conversations.v1',MAX_CHATS=40,MAX_BYTES=2000000;
  const allowed=new Set('DIV P STRONG B EM I CODE PRE H1 H2 H3 H4 UL OL LI HR TABLE THEAD TBODY TR TH TD DETAILS SUMMARY SECTION SMALL SPAN A BR BLOCKQUOTE'.split(' '));
- const classes=new Set(['brain-readable','brain-table-scroll','brain-answer-table','brain-sources','brain-source','reply-heading']);
+ const classes=new Set(['brain-readable','brain-table-scroll','brain-answer-table','brain-sources','brain-source','reply-heading','brain-vertical-table','brain-table-card','brain-table-field','brain-table-label','brain-table-value']);
  const initial=[...area.children].map(n=>n.cloneNode(true));
  let state={active:null,chats:[]},storageOK=true,lastSaved=null,restoring=false,timer=null;
  const node=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
@@ -11,6 +11,7 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
   if(depth>24)return null;
   if(n.nodeType===3)return {t:n.nodeValue};
   if(n.nodeType!==1||n.matches('.abq-answer-actions,button,script,style,iframe,svg,input,textarea,[aria-hidden=true]'))return null;
+  if(mathRenderer&&n.classList.contains('brain-math')&&typeof n.dataset.tex==='string'&&n.dataset.tex.length<=4000)return {tag:'span',tex:n.dataset.tex,display:n.dataset.display==='1',c:[{t:n.dataset.tex}]};
   const tag=allowed.has(n.tagName)?n.tagName.toLowerCase():'div';
   const out={tag,c:[...n.childNodes].map(x=>snapshot(x,depth+1)).filter(Boolean)};
   const cls=[...n.classList].filter(x=>classes.has(x)).join(' ');if(cls)out.cls=cls;
@@ -24,6 +25,7 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
  function restore(v,depth=0){
   if(!v||typeof v!=='object'||depth>24)return document.createTextNode('');
   if(typeof v.t==='string')return document.createTextNode(v.t);
+  if(mathRenderer&&typeof v.tex==='string'&&v.tex.length<=4000)return mathRenderer(v.tex,v.display===true);
   const tag=typeof v.tag==='string'&&allowed.has(v.tag.toUpperCase())?v.tag.toLowerCase():'div';
   const e=document.createElement(tag);
   if(typeof v.cls==='string')e.className=v.cls.split(/\s+/).filter(x=>classes.has(x)).join(' ');
@@ -123,6 +125,6 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
  observer.observe(area,{childList:true,subtree:true,characterData:true});
  window.addEventListener('pagehide',()=>{clearTimeout(timer);capture()});
  window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastSaved){storageOK=false;warn('تغيّر السجل في تبويب آخر. أعد تحميل الصفحة قبل الحفظ.')}});
- if(state.active)restoreChat(state.active);
+ if(freshOnOpen){if(state.active){state.active=null;persist()}}else if(state.active)restoreChat(state.active);
  return {capture};
 }
