@@ -37,10 +37,14 @@ async function handleBrain(request,env,reply,fetcher=fetch,now=new Date()){
  try{
   const raw=await request.text();if(new TextEncoder().encode(raw).length>11500)return reply({error:'Request too large'},413);
   let d;try{d=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
+  if(!d||typeof d!=='object'||Array.isArray(d))return reply({error:'Invalid input'},400);
+  const warm=Object.hasOwn(d,'style');
+  if(warm&&d.style!=='warm')return reply({error:'Invalid input'},400);
+  if(warm){const {style,...original}=d;d=original}
   if(!validIntentInput(d))return reply({error:'Invalid input'},400);
   if(!(await env.INTENT_LIMITER.limit({key:'abqari-brain'})).success)return reply({error:'Rate limit'},429);
   let date;try{date=new Intl.DateTimeFormat('en-CA',{timeZone:d.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(now)}catch{date=now.toISOString().slice(0,10)}
-  const messages=[{role:'system',content:SYSTEM+' Current date: '+date},...d.history,{role:'user',content:d.question}];
+  const messages=[{role:'system',content:SYSTEM+' Current date: '+date+(warm?' Use zero to two context-appropriate emoji sparingly in casual conversation, greetings, congratulations and friendly encouragement. A heart may express friendly support, not romantic attachment. Avoid emoji in religious, scientific, medical, legal, technical, serious or distressing factual answers, scripture, citations and code. Never change facts or routing for tone.':'')},...d.history,{role:'user',content:d.question}];
   // The main model talks directly; no classification schema is imposed.
   const msg=await completion(env,fetcher,{messages,tools,tool_choice:'auto',parallel_tool_calls:false});
   if(msg.tool_calls?.length){
