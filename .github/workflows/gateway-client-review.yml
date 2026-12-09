@@ -1,7 +1,7 @@
 name: Test automatic Abqari connection (no deployment)
 on:
   push:
-    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review, abqari-6-8-history-review, abqari-6-9-memory-review, abqari-7-0-memory-review]
+    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review, abqari-6-8-history-review, abqari-6-9-memory-review, abqari-7-0-memory-review, abqari-7-1-display-review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1 katex@0.19.1
           node --check backend/gateway-client.js
           node --check backend/chat-history.js
           node --check backend/personal-memory.js
@@ -24,11 +25,11 @@ jobs:
           python3 backend/build-https-preview.py
           python3 backend/build-tafsir-preview.py
       - run: |
-          npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
           node backend/browser-gateway-review.mjs
           node backend/browser-gateway-review.mjs --fast
           node backend/browser-gateway-review.mjs --history
           node backend/browser-gateway-review.mjs --personal
           node backend/browser-gateway-review.mjs --expanded
+          node backend/browser-gateway-review.mjs --display
           node backend/browser-live-review.mjs --tafsir --interface-bare-review
