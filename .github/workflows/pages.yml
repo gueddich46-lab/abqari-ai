@@ -62,12 +62,31 @@ jobs:
       - name: Verify diagnostic page already saved in repository
         run: |
           cmp abqari-6-6-2-gateway-review.html _preview-build/review-output/abqari-4-0-tafsir-review.html
+      - name: Checkout tested 6.7 fast connection builder
+        uses: actions/checkout@v4
+        with:
+          ref: a5c306250185c4265e7d6d5d7a4ac012142cc418
+          path: _fast-build
+          persist-credentials: false
+      - name: Build and test separate 6.7 preview
+        working-directory: _fast-build
+        run: |
+          node --check backend/gateway-client.js
+          python3 backend/import-tafsir-review.py
+          python3 backend/build-quran-review.py
+          python3 backend/build-https-preview.py
+          python3 backend/build-tafsir-preview.py
+          npm install --no-save --package-lock=false playwright@1.51.1
+          node backend/browser-gateway-review.mjs --fast
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/abqari-site"
           cp _preview-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
+          cp _fast-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-7-fast-connect-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-7-fast-connect-review.html"
+          cmp abqari-6-6-2-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           cmp abqari-6-6-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
           cmp abqari-6-5-clear-review.html "$RUNNER_TEMP/abqari-site/abqari-6-5-clear-review.html"
@@ -132,6 +151,28 @@ jobs:
                   break
               except Exception as e:
                   print('HTTPS verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),str(e),flush=True)
+                  if attempt==11:raise
+                  time.sleep(8)
+          PY
+
+      - name: Verify exact 6.7 preview over HTTPS
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,hashlib,pathlib
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-7-fast-connect-review.html'
+          expected=hashlib.sha256(pathlib.Path('_fast-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
+          for attempt in range(12):
+              try:
+                  req=urllib.request.Request(page+'?verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/6.7'})
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      body=r.read(25_000_000)
+                      assert r.status==200
+                      assert hashlib.sha256(body).hexdigest()==expected
+                      assert b'FAST_CONNECT_ON' in body and b'interaction-only' in body and b'takeWarmToken' in body
+                  print('HTTPS fast connection preview 6.7 verified')
+                  break
+              except Exception as e:
+                  print('6.7 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
                   if attempt==11:raise
                   time.sleep(8)
           PY
