@@ -1,7 +1,7 @@
 name: Test automatic Abqari connection (no deployment)
 on:
   push:
-    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review]
+    branches: [abqari-gateway-client-review, abqari-6-7-fast-connect-review, abqari-6-8-history-review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
           node-version: '22'
       - run: |
           node --check backend/gateway-client.js
+          node --check backend/chat-history.js
           node --experimental-default-type=module backend/gateway.test.mjs
           python3 backend/import-tafsir-review.py
           python3 backend/build-quran-review.py
@@ -25,4 +26,5 @@ jobs:
           npx playwright install --with-deps chromium
           node backend/browser-gateway-review.mjs
           node backend/browser-gateway-review.mjs --fast
+          node backend/browser-gateway-review.mjs --history
           node backend/browser-live-review.mjs --tafsir --interface-bare-review
