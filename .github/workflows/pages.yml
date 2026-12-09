@@ -133,6 +133,25 @@ jobs:
           python3 backend/build-tafsir-preview.py
           npm install --no-save --package-lock=false playwright@1.51.1
           node backend/browser-gateway-review.mjs --expanded
+      - name: Checkout tested 7.1 display and fresh startup builder
+        uses: actions/checkout@v4
+        with:
+          ref: b465229aeb74fdccdb61f87aa950543f1ff1c48f
+          path: _display-build
+          persist-credentials: false
+      - name: Build and test separate 7.1 preview
+        working-directory: _display-build
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1 katex@0.19.1
+          node --check backend/gateway-client.js
+          node --check backend/chat-history.js
+          node --check backend/personal-memory.js
+          node backend/personal-memory.test.mjs
+          python3 backend/import-tafsir-review.py
+          python3 backend/build-quran-review.py
+          python3 backend/build-https-preview.py
+          python3 backend/build-tafsir-preview.py
+          node backend/browser-gateway-review.mjs --display
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
@@ -147,6 +166,8 @@ jobs:
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-9-memory-review.html"
           cp _expanded-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-7-0-memory-review.html"
           test -s "$RUNNER_TEMP/abqari-site/abqari-7-0-memory-review.html"
+          cp _display-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-7-1-display-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-7-1-display-review.html"
           cmp abqari-6-6-2-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           cmp abqari-6-6-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
@@ -300,6 +321,28 @@ jobs:
                   break
               except Exception as e:
                   print('7.0 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
+                  if attempt==11:raise
+                  time.sleep(8)
+          PY
+
+      - name: Verify exact 7.1 preview over HTTPS
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,hashlib,pathlib
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-7-1-display-review.html'
+          expected=hashlib.sha256(pathlib.Path('_display-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
+          for attempt in range(12):
+              try:
+                  req=urllib.request.Request(page+'?verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/7.1'})
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      body=r.read(25_000_000)
+                      assert r.status==200
+                      assert hashlib.sha256(body).hexdigest()==expected
+                      assert b'abqMathNode' in body and b'brain-vertical-table' in body and b'freshOnOpen' in body
+                  print('HTTPS display preview 7.1 verified')
+                  break
+              except Exception as e:
+                  print('7.1 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
                   if attempt==11:raise
                   time.sleep(8)
           PY
