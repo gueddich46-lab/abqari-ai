@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const {createAbqMemory,abqMemoryCommand,ABQ_MEMORY_KEY}=new Function(fs.readFileSync(new URL('./personal-memory.js',import.meta.url),'utf8')+'\nreturn {createAbqMemory,abqMemoryCommand,ABQ_MEMORY_KEY}')();
+const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+const m=createAbqMemory(storage);
+assert.equal(abqMemoryCommand('سجل عندك أنني أحب البرمجة'),'أنني أحب البرمجة');assert.equal(abqMemoryCommand('سجل عندك'),'');assert.equal(abqMemoryCommand('سجل عندكم اليوم'),null);assert.equal(abqMemoryCommand('هل تتذكر أنني أحب البرمجة؟'),null);
+assert.deepEqual(m.context(),[]);m.add('أحب البرمجة');m.add('أحب البرمجة');assert.deepEqual(m.context(),['أحب البرمجة']);
+const id=m.load().notes[0].id;m.edit(id,'أحب الرسم');assert.deepEqual(m.context(),['أحب الرسم']);
+m.enable(false);assert.deepEqual(m.context(),[]);assert.equal(m.load().notes.length,1);m.enable(true);m.remove(id);assert.deepEqual(m.context(),[]);
+for(let i=0;i<12;i++)m.add('معلومة '+i);
+assert.throws(()=>m.add('زيادة'),/ممتلئة/);assert.throws(()=>m.add('x'.repeat(181)),/180/);assert.equal(m.load().notes.length,12);m.clear();assert.deepEqual(m.context(),[]);
+data.set(ABQ_MEMORY_KEY,'invalid');assert.throws(()=>m.add('do not overwrite'));assert.equal(data.get(ABQ_MEMORY_KEY),'invalid');
+console.log('PASS_PERSONAL_STORAGE: explicit command boundaries, duplicate prevention, edit, disable, capacity, deletion and corrupt-store preservation.');
