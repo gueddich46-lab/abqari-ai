@@ -12,9 +12,16 @@ const out=message=>({ok:true,json:async()=>({choices:[{message}]})});
 const call=(name,query)=>({tool_calls:[{id:'call_test',type:'function',function:{name,arguments:JSON.stringify({query})}}]});
 let hits=0;
 const direct=await handleBrain(req(input),env,reply,async(url,opts)=>{
- const body=JSON.parse(opts.body);hits++;assert.equal(body.model,'openai/gpt-oss-120b');assert.equal(body.tool_choice,'auto');assert.equal(body.response_format,undefined);assert.match(body.messages[0].content,/بشير قديش/);assert.match(body.messages[0].content,/language of the newest actual user message/);assert.match(body.messages[0].content,/not a request for information/);return out({content:'تفضل، اسألني.'});
+ const body=JSON.parse(opts.body);hits++;assert.equal(body.model,'openai/gpt-oss-120b');assert.equal(body.tool_choice,'auto');assert.equal(body.response_format,undefined);assert.match(body.messages[0].content,/بشير قديش/);assert.match(body.messages[0].content,/language of the newest actual user message/);assert.match(body.messages[0].content,/not a request for information/);assert.doesNotMatch(body.messages[0].content,/zero to two context-appropriate emoji/);return out({content:'تفضل، اسألني.'});
 });
 assert.equal(hits,1);assert.equal(direct.body.answer,'تفضل، اسألني.');
+const warmReply=await handleBrain(req({...input,question:'صباح الخير',style:'warm'}),env,reply,async(url,opts)=>{
+ const b=JSON.parse(opts.body);assert.match(b.messages[0].content,/zero to two context-appropriate emoji/);assert.match(b.messages[0].content,/Avoid emoji in religious/);assert.equal(b.messages.at(-1).content,'صباح الخير');return out({content:'صباح النور! ☀️❤️'});
+});
+assert.equal(warmReply.body.answer,'صباح النور! ☀️❤️');
+assert.equal((await handleBrain(req({...input,style:'arbitrary'}),env,reply,async()=>{throw Error('invalid style must not reach provider')})).status,400);
+const warmMemory=await handleBrain(req({...input,style:'warm',question:'ماذا يعلمنا القرآن عن الصبر؟'}),env,reply,async()=>out(call('religious_memory','آيات عن الصبر')));
+assert.equal(warmMemory.body.route,'religious');
 const memory=await handleBrain(req({...input,question:'ماذا يعلمنا القرآن عن الصبر؟'}),env,reply,async()=>out(call('religious_memory','آيات عن الصبر')));
 assert.deepEqual(memory.body,{route:'religious',query:'آيات عن الصبر',answer:''});
 let stages=[];
