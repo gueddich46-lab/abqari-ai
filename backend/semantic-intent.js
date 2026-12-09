@@ -59,8 +59,10 @@ async function requestSemanticIntent(question,history,local,endpoint,fetcher=fet
  if(!decision)throw Error('تعذر التحقق من تصنيف السؤال.');
  return decision;
 }
-async function requestBrain(question,history,local,endpoint,fetcher=fetch,style){
- let body=semanticIntentBody(question,history,local);if(style==='warm')body=JSON.stringify({...JSON.parse(body),style:'warm'});
+async function requestBrain(question,history,local,endpoint,fetcher=fetch,style,memory){
+ const payload=JSON.parse(semanticIntentBody(question,history,local));if(style==='warm')payload.style='warm';
+ if(Array.isArray(memory)&&memory.length){payload.memory=memory;while(payload.history.length&&new TextEncoder().encode(JSON.stringify(payload)).length>11000)payload.history.splice(0,2)}
+ const body=JSON.stringify(payload);
  const res=await fetcher(endpoint+'/brain',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(90000)});
  if(!res.ok){
   let detail={};try{detail=await res.json()}catch{}
