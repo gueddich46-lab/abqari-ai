@@ -1,4 +1,4 @@
-name = "abqari-intent-preview"
+name = "abqari-intent-74-test"
 main = "backend/intent-preview-entry.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
@@ -9,8 +9,8 @@ INTENT_MODEL = "openai/gpt-oss-120b"
 
 [[ratelimits]]
 name = "INTENT_LIMITER"
-namespace_id = "512041"
+namespace_id = "74091226"
 
   [ratelimits.simple]
-  limit = 10
+  limit = 3
   period = 60
