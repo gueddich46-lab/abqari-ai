@@ -154,3 +154,30 @@ const empty=await serperReview({searchRows:[]});assert.equal(empty.res.status,50
 const mismatch=await serperReview({mismatch:true});assert.equal(mismatch.res.status,502);assert.equal(mismatch.calls.length,2);
 const missingSerper=await serperReview({mode:{...env,SEARCH_MODE:'serper'}});assert.equal(missingSerper.res.status,503);assert.equal(missingSerper.calls.length,1);
 console.log('PASS_7_9: Serper only, bounded official evidence, abbreviated dates, Arabic guard, 429-only GPT-OSS 20B fallback, no duplicate search; mocked providers.');
+
+const cfRequests=[];
+const cfEnv={...economyEnv,MULTI_ENGINE_ENABLED:'true',AI:{run:async(model,input)=>{
+ cfRequests.push({model,input});
+ assert.equal(model,'@cf/openai/gpt-oss-120b');
+ assert.equal(input.max_tokens,4096);assert.equal(input.max_completion_tokens,undefined);
+ assert.match(input.messages[0].content,/اختبار الذاكرة البنفسجية/);
+ assert.equal(input.messages.at(-1).content,'ما المعلومة التي سجلتها؟');
+ assert.ok(input.tools.some(t=>t.function.name==='personal_memory_search'));
+ return {choices:[{message:{content:'اختبار الذاكرة البنفسجية'}}]};
+}}};
+const memInput={...input,question:'ما المعلومة التي سجلتها؟',memory:['اختبار الذاكرة البنفسجية'],memorySearch:'available'};
+let groqModels=[];
+const cfFallback=await handleBrain(req(memInput),cfEnv,reply,async(url,opts)=>{groqModels.push(JSON.parse(opts.body).model);return {ok:false,status:429}});
+assert.deepEqual(groqModels,['openai/gpt-oss-120b','openai/gpt-oss-20b']);assert.equal(cfRequests.length,1);assert.equal(cfFallback.body.answer,'اختبار الذاكرة البنفسجية');
+const cfForced=await handleBrain(req(memInput),{...cfEnv,AI_PROVIDER_MODE:'cloudflare-test'},reply,async()=>{throw Error('Groq must not be called')});
+assert.equal(cfForced.status,200);assert.equal(cfRequests.length,2);
+const cfDisabled=await handleBrain(req(memInput),{...cfEnv,MULTI_ENGINE_ENABLED:'false'},reply,async()=>({ok:false,status:429}));
+assert.equal(cfDisabled.status,429);assert.equal(cfRequests.length,2);
+let cfSearchCalls=0,cfModelCalls=0;
+const cfSearch=await handleBrain(req(reviewQuestion),{...economyEnv,AI_PROVIDER_MODE:'cloudflare-test',AI:{run:async(model,p)=>{
+ cfModelCalls++;if(p.tool_choice==='auto')return {choices:[{message:call('internet_search','Python latest stable release date site:python.org')}]};
+ assert.equal(p.max_tokens,1200);assert.equal(p.response_format.type,'json_schema');assert.ok(JSON.parse(p.messages[1].content).sources.length<=3);
+ return {choices:[{message:{content:JSON.stringify({status:'supported',claims:[correct],caveat:''})}}]};
+}}},reply,async(url,opts)=>{assert.equal(url,'https://google.serper.dev/search');cfSearchCalls++;return {ok:true,json:async()=>({organic:rows})}},fixedReviewDate);
+assert.equal(cfSearch.status,200);assert.match(cfSearch.body.answer,/3\.15\.3/);assert.equal(cfSearchCalls,1);assert.equal(cfModelCalls,2);
+console.log('PASS_8_0: isolated Cloudflare adapter, forced mode never calls Groq, quota fallback preserves notes, Serper evidence validation retained; providers mocked.');

@@ -68,12 +68,31 @@ function recentReleaseClaim(claim,evidence,now){
 
 
 // One search credit, bounded snippets, no Groq browser search in this mode.
+// The same validated conversation, notes and tools are supplied to each provider.
+async function cloudflareCompletion(env,body,ms){
+ if(typeof env.AI?.run!=='function')return {ok:false,status:503};
+ const {model,max_completion_tokens,parallel_tool_calls,...options}=body;
+ const input={...options,max_tokens:max_completion_tokens||1200,stream:false};
+ let timer;
+ try{
+  const result=await Promise.race([env.AI.run('@cf/openai/gpt-oss-120b',input),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('Cloudflare timeout'),{name:'TimeoutError'})),ms)})]);
+  const data=result?.result??result;
+  if(!Array.isArray(data?.choices)||!data.choices[0]?.message)return {ok:false,status:502};
+  return {ok:true,status:200,json:async()=>data};
+ }catch(e){
+  const code=Number(e?.status??e?.statusCode);
+  return {ok:false,status:code===429?429:e?.name==='TimeoutError'?504:502};
+ }finally{clearTimeout(timer)}
+}
 async function groqWithQuotaFallback(env,fetcher,body,ms=15000){
  const send=model=>fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({...body,model}),signal:AbortSignal.timeout(ms)});
  const model=body.model||'openai/gpt-oss-120b';
+ const compatible=economicalSearchEnabled(env)&&!body.tools?.some(t=>t.type==='browser_search');
+ if(env.AI_PROVIDER_MODE==='cloudflare-test')return compatible?cloudflareCompletion(env,body,ms):{ok:false,status:503};
  let response=await send(model);
- if(response.status===429&&economicalSearchEnabled(env)&&model==='openai/gpt-oss-120b'&&!body.tools?.some(t=>t.type==='browser_search')){
+ if(response.status===429&&compatible&&model==='openai/gpt-oss-120b'){
   response=await send('openai/gpt-oss-20b');
+  if(response.status===429&&env.MULTI_ENGINE_ENABLED==='true'&&env.AI)return cloudflareCompletion(env,body,ms);
  }
  return response;
 }

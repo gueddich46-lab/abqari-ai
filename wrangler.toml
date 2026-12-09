@@ -1,4 +1,4 @@
-name = "abqari-intent-74-test"
+name = "abqari-multi-80-test"
 main = "backend/intent-preview-entry.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
@@ -7,10 +7,14 @@ workers_dev = true
 INTENT_ENABLED = "true"
 INTENT_MODEL = "openai/gpt-oss-120b"
 SEARCH_MODE = "serper"
+MULTI_ENGINE_ENABLED = "false"
+
+[ai]
+binding = "AI"
 
 [[ratelimits]]
 name = "INTENT_LIMITER"
-namespace_id = "74091226"
+namespace_id = "80091226"
 
   [ratelimits.simple]
   limit = 3

@@ -1,7 +1,7 @@
 name: Test Abqari semantic review (no deployment)
 on:
   push:
-    branches: [abqari-v4-semantic-review, abqari-v5-unified-review, abqari-v6-brain-review, abqari-v6-polish-review, abqari-6-8-personality-review, abqari-6-9-brain-review, abqari-7-0-brain-review, abqari-7-2-quality-review, abqari-7-3-search-review, abqari-7-4-groq-stability-review]
+    branches: [abqari-v4-semantic-review, abqari-v5-unified-review, abqari-v6-brain-review, abqari-v6-polish-review, abqari-6-8-personality-review, abqari-6-9-brain-review, abqari-7-0-brain-review, abqari-7-2-quality-review, abqari-7-3-search-review, abqari-7-4-groq-stability-review, abqari-8-0-multi-engine-review]
   workflow_dispatch:
 permissions:
   contents: read
