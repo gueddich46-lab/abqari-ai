@@ -152,5 +152,5 @@ const otherError=await serperReview({modelStatus:500});assert.equal(otherError.r
 const failedSearch=await serperReview({searchStatus:429});assert.equal(failedSearch.res.status,429);assert.equal(failedSearch.calls.length,2);
 const empty=await serperReview({searchRows:[]});assert.equal(empty.res.status,502);assert.equal(empty.calls.length,2);
 const mismatch=await serperReview({mismatch:true});assert.equal(mismatch.res.status,502);assert.equal(mismatch.calls.length,2);
-const missing=await serperReview({mode:{...env,SEARCH_MODE:'serper'}});assert.equal(missing.res.status,503);assert.equal(missing.calls.length,1);
+const missingSerper=await serperReview({mode:{...env,SEARCH_MODE:'serper'}});assert.equal(missingSerper.res.status,503);assert.equal(missingSerper.calls.length,1);
 console.log('PASS_7_9: Serper only, bounded official evidence, abbreviated dates, Arabic guard, 429-only GPT-OSS 20B fallback, no duplicate search; mocked providers.');
