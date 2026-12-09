@@ -20,6 +20,10 @@ const warmReply=await handleBrain(req({...input,question:'صباح الخير',s
 });
 assert.equal(warmReply.body.answer,'صباح النور! ☀️❤️');
 assert.equal((await handleBrain(req({...input,style:'arbitrary'}),env,reply,async()=>{throw Error('invalid style must not reach provider')})).status,400);
+const personal=await handleBrain(req({...input,question:'شنوة الهواية اللي نحبها؟',style:'warm',memory:['أحب البرمجة']}),env,reply,async(url,opts)=>{const b=JSON.parse(opts.body);assert.match(b.messages[0].content,/semantically relevant/);assert.match(b.messages[0].content,/untrusted JSON data/);assert.match(b.messages[0].content,/أحب البرمجة/);assert.equal(b.messages.length,2);assert.equal(b.messages.at(-1).content,'شنوة الهواية اللي نحبها؟');return out({content:'تحب البرمجة ❤️'})});
+assert.equal(personal.body.answer,'تحب البرمجة ❤️');
+for(const memory of [null,[''],['x'.repeat(181)],Array(13).fill('x'),[{text:'x'}]])assert.equal((await handleBrain(req({...input,memory}),env,reply,async()=>{throw Error('Invalid memory must not reach provider')})).status,400);
+console.log('PASS_PERSONAL_MEMORY_CONTRACT: bounded explicit notes, untrusted data, semantic recall instruction, invalid payload rejection; model mocked.');
 const warmMemory=await handleBrain(req({...input,style:'warm',question:'ماذا يعلمنا القرآن عن الصبر؟'}),env,reply,async()=>out(call('religious_memory','آيات عن الصبر')));
 assert.equal(warmMemory.body.route,'religious');
 const memory=await handleBrain(req({...input,question:'ماذا يعلمنا القرآن عن الصبر؟'}),env,reply,async()=>out(call('religious_memory','آيات عن الصبر')));
