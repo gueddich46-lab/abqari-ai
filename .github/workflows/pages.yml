@@ -78,6 +78,23 @@ jobs:
           python3 backend/build-tafsir-preview.py
           npm install --no-save --package-lock=false playwright@1.51.1
           node backend/browser-gateway-review.mjs --fast
+      - name: Checkout tested 6.8 conversation history builder
+        uses: actions/checkout@v4
+        with:
+          ref: bfdbd0ff5e1e75daeb7e2beb2169ce369832babc
+          path: _history-build
+          persist-credentials: false
+      - name: Build and test separate 6.8 preview
+        working-directory: _history-build
+        run: |
+          node --check backend/gateway-client.js
+          node --check backend/chat-history.js
+          python3 backend/import-tafsir-review.py
+          python3 backend/build-quran-review.py
+          python3 backend/build-https-preview.py
+          python3 backend/build-tafsir-preview.py
+          npm install --no-save --package-lock=false playwright@1.51.1
+          node backend/browser-gateway-review.mjs --history
       - name: Preserve original website and add separate preview
         run: |
           mkdir -p "$RUNNER_TEMP/abqari-site"
@@ -86,6 +103,8 @@ jobs:
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cp _fast-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-7-fast-connect-review.html"
           test -s "$RUNNER_TEMP/abqari-site/abqari-6-7-fast-connect-review.html"
+          cp _history-build/review-output/abqari-4-0-tafsir-review.html "$RUNNER_TEMP/abqari-site/abqari-6-8-history-review.html"
+          test -s "$RUNNER_TEMP/abqari-site/abqari-6-8-history-review.html"
           cmp abqari-6-6-2-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-2-gateway-review.html"
           cmp index.html "$RUNNER_TEMP/abqari-site/index.html"
           cmp abqari-6-6-gateway-review.html "$RUNNER_TEMP/abqari-site/abqari-6-6-gateway-review.html"
@@ -173,6 +192,28 @@ jobs:
                   break
               except Exception as e:
                   print('6.7 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
+                  if attempt==11:raise
+                  time.sleep(8)
+          PY
+
+      - name: Verify exact 6.8 preview over HTTPS
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,hashlib,pathlib
+          page='https://gueddich46-lab.github.io/abqari-ai/abqari-6-8-history-review.html'
+          expected=hashlib.sha256(pathlib.Path('_history-build/review-output/abqari-4-0-tafsir-review.html').read_bytes()).hexdigest()
+          for attempt in range(12):
+              try:
+                  req=urllib.request.Request(page+'?verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Abqari-HTTPS-Review/6.8'})
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      body=r.read(25_000_000)
+                      assert r.status==200
+                      assert hashlib.sha256(body).hexdigest()==expected
+                      assert b'mountAbqariHistory' in body and b'abqari.conversations.v1' in body and b'HISTORY_ON' in body
+                  print('HTTPS conversation history preview 6.8 verified')
+                  break
+              except Exception as e:
+                  print('6.8 verification attempt',attempt+1,type(e).__name__,getattr(e,'code',''),flush=True)
                   if attempt==11:raise
                   time.sleep(8)
           PY
