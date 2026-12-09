@@ -21,10 +21,11 @@ const topic='الصبر|الصدقه|الرحمه|الصدق|الامانه|ال
 const topicPattern=new RegExp('^(?:(?:ما هو|ما هي|ما معني|حدثني عن|تكلم عن|اخبرني عن|اريد ان اعرف عن|اشرح لي|كلمنا عن) )?('+topic+')$','u');
 let lastLocal=false,lastSurah=null,lastQuestion='';
 // The dedicated release URL must never fall back to the old UI or old engine when a browser drops its query string.
-const FIXED_INTERFACE_RELEASE=/\/abqari-6-(?:2-interface|3-floating|4-responsive|5-clear|6(?:-2)?-gateway|7-fast-connect|8-history|9-memory)-review\.html$/.test(location.pathname);
+const FIXED_INTERFACE_RELEASE=/\/abqari-(?:6-(?:2-interface|3-floating|4-responsive|5-clear|6(?:-2)?-gateway|7-fast-connect|8-history|9-memory)|7-0-memory)-review\.html$/.test(location.pathname);
 const BRAIN_ON=FIXED_INTERFACE_RELEASE||new URLSearchParams(location.search).get('ai-brain')==='1';
 const SEMANTIC_ON=BRAIN_ON||new URLSearchParams(location.search).get('ai-intent')==='1';
-const PERSONAL_ON=/\/abqari-6-9-memory-review\.html$/.test(location.pathname);
+const EXPANDED_ON=/\/abqari-7-0-memory-review\.html$/.test(location.pathname);
+const PERSONAL_ON=EXPANDED_ON||/\/abqari-6-9-memory-review\.html$/.test(location.pathname);
 const HISTORY_ON=PERSONAL_ON||/\/abqari-6-8-history-review\.html$/.test(location.pathname);
 const FAST_CONNECT_ON=HISTORY_ON||/\/abqari-6-7-fast-connect-review\.html$/.test(location.pathname);
 const GATEWAY_ON=FAST_CONNECT_ON||/\/abqari-6-6-2-gateway-review\.html$/.test(location.pathname);
@@ -191,7 +192,7 @@ function classify(value){
 function showFact(f,value){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');let answer=f.kind==='count'?'عدد آيات سورة '+f.name+' هو '+f.number+' آية.':f.kind==='order'?'سورة '+f.name+' ترتيبها '+f.number+' في المصحف.':f.kind==='totalSurahs'?'عدد سور القرآن الكريم '+f.number+' سورة.':f.kind==='totalAyahs'?'عدد آيات القرآن الكريم '+f.number+' آية وفق العد الكوفي (حفص عن عاصم).':'ما اسم السورة التي تقصدها؟';if(f.ambiguous)answer+=' هل تريد عدد الآيات، أم عرض آيات من سورة معينة؟';const box=bubble(answer,'assistant');if(f.kind!=='clarify'){const p=document.createElement('p');p.style.fontSize='12px';p.textContent='المصدر: فهرس ذاكرة القرآن المحلية — رواية حفص عن عاصم، العد الكوفي (نسخة مراجعة).';box.append(p)}box.scrollIntoView({block:'start'});}
 function hold(value,reason=''){cancelSpeech();lastReply='';replay.disabled=true;input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');bubble(reason||'لا تتوفر إجابة موثقة لهذا السؤال في الذاكرة المحلية حاليًا. يمكنك طلب سورة أو آية محددة، أو حديث عن موضوع أو برقم. لن نولّد نصًا دينيًا أو فتوى غير موثقة.','assistant').scrollIntoView({block:'start'});}
 const savedChats=HISTORY_ON?mountAbqariHistory({area,form,input,chatPanel,history,getContext:()=>({lastLocal,lastSurah,lastQuestion}),setContext:c=>{lastLocal=c.lastLocal;lastSurah=c.lastSurah;lastQuestion=c.lastQuestion},isBusy:()=>busy||ragChecking,stopAudio:()=>{if(recognition)recognition.stop();cancelSpeech();lastReply='';replay.disabled=true},readButton:attachReadButton}):null;
-const personalMemory=PERSONAL_ON?mountAbqariPersonalMemory():null;
+const personalMemory=PERSONAL_ON?mountAbqariPersonalMemory(EXPANDED_ON):null;
 form.addEventListener('submit',async e=>{const value=input.value.trim();if(!value||busy||ragChecking){if(ragChecking){e.preventDefault();e.stopImmediatePropagation()}return}
 const remembered=personalMemory?.command(value);
 if(remembered!=null){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();input.value='';input.blur();chatPanel.classList.add('has-conversation');bubble(value,'user');const box=bubble('','assistant');appendReadableAnswer(box,remembered);attachReadButton(box,remembered);box.scrollIntoView({block:'start'});return}
@@ -208,7 +209,7 @@ if(SEMANTIC_ON){
  if(!ONLINE_OK){input.value='';bubble(value,'user');bubble('فهم السؤال التجريبي يحتاج اتصال HTTPS.','assistant');return}
  busy=true;send.disabled=true;mic.disabled=true;input.disabled=true;refreshAvatar();
  const waiting=bubble('عبقري يفهم قصد السؤال…','assistant');let decision,error;
- try{decision=await (BRAIN_ON?requestBrain:requestSemanticIntent)(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch,HISTORY_ON?'warm':undefined,personalMemory?.context())}
+ try{decision=await (BRAIN_ON?requestBrain:requestSemanticIntent)(value,history,lastLocal?{question:lastQuestion,surah:lastSurah}:null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch,HISTORY_ON?'warm':undefined,personalMemory?.context(value),EXPANDED_ON&&personalMemory?.canSearch()?q=>personalMemory.context(q):undefined)}
  catch(e){error=e}
  finally{waiting.remove();busy=false;send.disabled=false;mic.disabled=!Recognition;input.disabled=false;refreshAvatar()}
  if(error||decision?.route==='clarify'||!decision){
