@@ -1,10 +1,11 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const personal=process.argv.includes('--personal');
+const expanded=process.argv.includes('--expanded');
+const personal=expanded||process.argv.includes('--personal');
 const saved=personal||process.argv.includes('--history');
 const fast=saved||process.argv.includes('--fast');
-const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/'+(personal?'abqari-6-9-memory-review.html':saved?'abqari-6-8-history-review.html':fast?'abqari-6-7-fast-connect-review.html':'abqari-6-6-2-gateway-review.html'),gateway='https://abqari-gateway-review.gueddich46.workers.dev';
+const origin='https://gueddich46-lab.github.io',url=origin+'/abqari-ai/'+(expanded?'abqari-7-0-memory-review.html':personal?'abqari-6-9-memory-review.html':saved?'abqari-6-8-history-review.html':fast?'abqari-6-7-fast-connect-review.html':'abqari-6-6-2-gateway-review.html'),gateway='https://abqari-gateway-review.gueddich46.workers.dev';
 const html=fs.readFileSync('review-output/abqari-4-0-tafsir-review.html','utf8');
 const browser=await chromium.launch({headless:true});
 try{
@@ -27,6 +28,10 @@ try{
   if(expired){expired=false;return respond({error:'Expired'},401)}
   if(path==='/brain'){
    assert.equal(body.style,saved?'warm':undefined);
+   if(body.question==='كيف ننادي الحيوان اللي عندي؟'){
+    if(body.memorySearch==='available'){assert.equal(body.memory,undefined);return respond({route:'personal-memory',query:'اسم قطتي حيوان أليف',answer:''})}
+    assert.equal(body.memorySearch,'done');assert.deepEqual(body.memory,['اسم قطتي ميمي']);return respond({route:'general',answer:'اسم قطتك ميمي.'})
+   }
    if(body.question==='شنوة الهواية اللي نحبها؟'){assert.equal(personal,true);assert.deepEqual(body.memory,['أنني أحب البرمجة']);assert.equal(body.history.length,0);return respond({route:'general',answer:'تحب البرمجة ❤️'})}
    if(body.question==='ماذا أحب الآن؟'){assert.deepEqual(body.memory,['أحب الرسم']);return respond({route:'general',answer:'تحب الرسم.'})}
    if(body.question==='هل لديك معلومات شخصية محفوظة؟'){assert.equal(body.memory,undefined);return respond({route:'general',answer:'لا توجد معلومات شخصية متاحة.'})}
@@ -90,7 +95,7 @@ try{
   console.log('PASS_LOCAL_HISTORY: reload, sources, new conversation isolation, restored model context, rename, search, confirmed deletion and no session tokens in storage; mock provider.');
  }
  if(personal){
-  const key='abqari.personal-memory.v1';
+  const key=expanded?'abqari.personal-memory.v2':'abqari.personal-memory.v1';
   const chats=page.locator('.abq-history-panel:not(.abq-personal-panel)'),panel=page.locator('.abq-personal-panel');
   const open=page.getByRole('button',{name:'سجل المحادثات',exact:true});
   async function newChat(){await open.click();await chats.getByRole('button',{name:'＋ محادثة جديدة',exact:true}).click()}
@@ -111,6 +116,22 @@ try{
   await panel.getByRole('button',{name:'مسح الذاكرة',exact:true}).click();await panel.getByRole('button',{name:'تأكيد',exact:true}).click();await back();
   await newChat();await ask('هل لديك معلومات شخصية محفوظة؟',/لا توجد/);
   assert.equal(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).notes.length,key),0);
+  if(expanded){
+   await page.evaluate(k=>{const notes=[{id:'pet',text:'اسم قطتي ميمي',category:'شخصية'}];for(let i=0;i<999;i++)notes.push({id:'n'+i,text:'معلومة رقم '+i,category:'متنوعة'});localStorage.setItem(k,JSON.stringify({enabled:true,notes}))},key);
+   await memoryUI();assert.match(await panel.innerText(),/1000 \/ 1000/);
+   assert.equal(await panel.locator('.abq-history-row').count(),30);
+   await panel.getByRole('searchbox',{name:'البحث في الذاكرة'}).fill('ميمي');
+   assert.equal(await panel.locator('.abq-history-row').count(),1);
+   await panel.getByRole('combobox',{name:'تصنيف الذاكرة'}).selectOption('متنوعة');
+   assert.equal(await panel.locator('.abq-history-row').count(),0);
+   await panel.getByRole('combobox',{name:'تصنيف الذاكرة'}).selectOption('شخصية');
+   assert.equal(await panel.locator('.abq-history-row').count(),1);await back();
+   await newChat();const begin=calls.length;await ask('كيف ننادي الحيوان اللي عندي؟',/ميمي/);
+   assert.equal(calls.length-begin,2);assert.deepEqual(calls.slice(begin).map(x=>x.body.memorySearch),['available','done']);
+   await memoryUI();await panel.getByRole('checkbox',{name:'استخدام الذاكرة في الإجابات'}).uncheck();await back();
+   await newChat();await ask('هل لديك معلومات شخصية محفوظة؟',/لا توجد/);assert.equal(calls.at(-1).body.memorySearch,undefined);
+   console.log('PASS_EXPANDED_MEMORY_UI: 1000 notes, filtered list, two bounded model calls, only selected notes sent; mocked provider.');
+  }
   assert.deepEqual(errors,[]);console.log('PASS_PERSONAL_MEMORY: explicit offline save, reload, cross-chat context, edit, opt-out, confirmed clear; model mocked.');
  }
  if(fast)console.log('PASS_FAST_CONNECT: early challenge without server session, automatic first question, reuse and refresh; mocked only.');
