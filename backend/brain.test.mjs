@@ -100,83 +100,57 @@ for(const name of ['TimeoutError','AbortError']){
 }
 console.log('PASS_SEARCH_7_4: no incompatible citation flag, low search effort and smaller output cap, bounded fallback, no retry on timeout/quota/provider failures, no fabricated links; provider mocked.');
 
-const economyEnv={...env,SEARCH_MODE:'tavily',TAVILY_API_KEY:'TAVILY_TEST_ONLY'};
-let economyCalls=[];
+
+const economyEnv={...env,SEARCH_MODE:'serper',SERPER_API_KEY:'SERPER_TEST_ONLY'};
 const fixedReviewDate=new Date('2026-12-09T12:00:00Z');
-const economy=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{
- economyCalls.push(url);const b=JSON.parse(opts.body);
- if(url==='https://api.tavily.com/search'){
-  assert.equal(opts.headers.Authorization,'Bearer TAVILY_TEST_ONLY');
-  assert.equal(b.search_depth,'basic');assert.equal(b.max_results,5);assert.match(b.query,/latest current information official source/);assert.equal(b.max_age_hours,24);assert.equal(b.start_date,'2026-09-10');assert.equal(b.include_published_date,true);assert.equal(b.auto_parameters,false);assert.equal(b.include_raw_content,false);assert.equal(b.include_answer,false);
-  return {ok:true,json:async()=>({results:[{url:'https://www.python.org/downloads/',title:'Python',content:'Latest stable version 9.8.7 released December 8, 2026. '+'a'.repeat(10000)},{url:'javascript:alert(1)',title:'unsafe',content:'bad'},{url:'https://docs.python.org/3/',title:'Docs',content:'Release details'}]})};
- }
- assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
- if(b.tool_choice==='auto')return out(call('internet_search','Python latest release'));
- assert.equal(b.tools,undefined);assert.equal(b.tool_choice,undefined);assert.equal(b.reasoning_effort,'low');assert.equal(b.max_completion_tokens,1200);
- const p=JSON.parse(b.messages[1].content);assert.equal(p.sources.length,2);assert.equal(p.sources[0].excerpt.length,650);assert.equal(p.sources[1].host,'docs.python.org');
- assert.equal(b.response_format.json_schema.strict,true);return out({content:JSON.stringify({status:'supported',claims:[{text:'الإصدار 9.8.7 صدر 8 ديسمبر 2026.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'}],caveat:''})});
-},fixedReviewDate);
-assert.equal(economy.status,200);assert.deepEqual(economyCalls,['https://api.groq.com/openai/v1/chat/completions','https://api.tavily.com/search','https://api.groq.com/openai/v1/chat/completions']);assert.equal(economy.body.sources.length,2);
-let failedCalls=0;
-const noFallback=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{failedCalls++;if(url==='https://api.tavily.com/search')return {ok:false,status:429};assert.equal(JSON.parse(opts.body).tool_choice,'auto');return out(call('internet_search','Python'))});
-assert.equal(noFallback.status,429);assert.equal(failedCalls,2);
-const noKey=await handleBrain(req(browserRequest),{...env,SEARCH_MODE:'tavily'},reply,async(url,opts)=>{assert.equal(JSON.parse(opts.body).tool_choice,'auto');return out(call('internet_search','Python'))});
-assert.equal(noKey.status,503);
-const noEvidence=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>url==='https://api.tavily.com/search'?{ok:true,json:async()=>({results:[]})}:out(call('internet_search','Python')));
-assert.equal(noEvidence.status,502);
-console.log('PASS_ECONOMY_7_5: bounded evidence, one Tavily basic search, no built-in browser fallback, no successful result without sources; mocked providers.');
-
-assert.match(economy.body.answer,/9\.8\.7/);
-const mismatched=async(claim)=>handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{
- if(url==='https://api.tavily.com/search')return {ok:true,json:async()=>({results:[{url:'https://example.org/latest',title:'Release',content:'Latest stable version 9.8.7 released December 8, 2026.'},{url:'https://example.org/old',title:'Old release',content:'Version 9.0.0 released October 7, 2025.'}]})};
- const b=JSON.parse(opts.body);if(b.tool_choice==='auto')return out(call('internet_search','latest release'));
- return out({content:JSON.stringify({status:'supported',claims:[claim],caveat:''})});
-},fixedReviewDate);
-for(const claim of [
- {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'},
- {text:'الإصدار 9.8.7 صدر 8 أكتوبر 2026.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'},
- {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:2,quote:'Version 9.0.0 released October 7, 2025.'},
- {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:1,quote:'Latest stable version 9.8.7 released October 7, 2025.'}
-]){
- const result=await mismatched(claim);assert.equal(result.status,200);assert.match(result.body.answer,/لم أجد/);assert.doesNotMatch(result.body.answer,/9\.8\.7/);
-}
-console.log('PASS_7_6: freshness query, structured evidence, literal quote and numerical/month verification, mismatched dates rejected, no extra model calls.');
-
-const staleQuote='Latest stable version 9.1.0 released May 10, 2026.';
-const freshQuote='Latest stable version 9.8.7 released December 8, 2026.';
-async function freshnessMock(quote,claimText,published){
- let count=0;
- const res=await handleBrain(req({...browserRequest,question:'ما آخر إصدار مستقر من Python من الموقع الرسمي python.org؟'}),economyEnv,reply,async(url,opts)=>{
- count++;const b=JSON.parse(opts.body);
- if(url==='https://api.tavily.com/extract')return {ok:false,status:503};
- if(url==='https://api.tavily.com/search'){
-  assert.deepEqual(b.include_domains,['python.org']);assert.equal(b.include_domains_mode,'restrict');assert.equal(b.max_age_hours,24);
-  return {ok:true,json:async()=>({results:[{url:'https://unrelated.example/stale',title:'Unrelated',content:'Not official'},{url:'https://www.python.org/downloads/',title:'Python',content:quote,published_date:published}]})};
- }
- if(b.tool_choice==='auto')return out(call('internet_search','Python latest release site:python.org'));
- assert.equal(JSON.parse(b.messages[1].content).sources.length,1);assert.match(b.messages[0].content,/ALL claim text must be written in Arabic/);
- return out({content:JSON.stringify({status:'supported',claims:[{text:claimText,source_id:1,quote}],caveat:''})});
+const quote='Python 3.15.3 - Dec. 8, 2026';
+const reviewQuestion={...browserRequest,question:'ما آخر إصدار مستقر من Python؟ ابحث في الموقع الرسمي واذكر تاريخ صدوره مع المصدر.'};
+const rows=[{title:'Stable Releases',link:'https://www.python.org/downloads/source/',snippet:'Stable Releases · Python 3.14.11 - Dec. 8, 2026 · '+quote+' · Python 3.11.18 - Oct. 25, 2026'},{title:'Downloads',link:'https://www.python.org/downloads/',snippet:'Looking for a specific release? ; Python 3.15.3 Dec. 8, 2026 ; Python 3.15.2 Oct. 25, 2026'},{title:'Unsafe',link:'javascript:alert(1)',snippet:'unsafe'},{title:'Wrong domain',link:'https://untrusted.invalid/',snippet:'False version 99.0.0'},{title:'Client Challenge',link:'https://python.org/challenge',snippet:'Verify you are human'}];
+const correct={text:'Python 3.15.3 صدر في 8 ديسمبر 2026.',source_id:1,quote};
+async function serperReview({claim=correct,primary429=false,route429=false,searchStatus=200,modelStatus=200,searchRows=rows,mode= economyEnv,mismatch=false}={}){
+ const calls=[];
+ const res=await handleBrain(req(reviewQuestion),mode,reply,async(url,opts)=>{
+  const b=JSON.parse(opts.body);calls.push({url,b});
+  if(url==='https://google.serper.dev/search'){
+   assert.equal(opts.headers['X-API-KEY'],'SERPER_TEST_ONLY');
+   assert.equal(b.num,5);assert.match(b.q,/December 2026/);assert.match(b.q,/site:python\.org/);
+   if(searchStatus!==200)return {ok:false,status:searchStatus};
+   return {ok:true,json:async()=>({searchParameters:{q:mismatch?'apple inc':b.q},organic:searchRows,credits:1})};
+  }
+  assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
+  if(b.tool_choice==='auto'){
+   if(route429&&b.model==='openai/gpt-oss-120b')return {ok:false,status:429};
+   return out(call('internet_search','Python latest stable release date site:python.org'));
+  }
+  const p=JSON.parse(b.messages[1].content);
+  assert.ok(p.sources.length<=3&&p.sources.every(x=>x.excerpt.length<=650&&x.host.endsWith('python.org')));
+  assert.equal(b.tools,undefined);assert.equal(b.max_completion_tokens,1200);assert.equal(b.reasoning_effort,'low');assert.match(b.messages[0].content,/ALL claim text in Arabic/);
+  if(primary429&&b.model==='openai/gpt-oss-120b')return {ok:false,status:429};
+  if(modelStatus!==200)return {ok:false,status:modelStatus};
+  return out({content:JSON.stringify({status:'supported',claims:[claim],caveat:''})});
  },fixedReviewDate);
- assert.ok(count<=4);return res;
+ return {res,calls};
 }
-assert.match((await freshnessMock(staleQuote,'الإصدار 9.1.0 صدر 10 مايو 2026.','2026-12-09')).body.answer,/لم أجد/);
-assert.match((await freshnessMock(freshQuote,'The latest release is 9.8.7, released December 8, 2026.','2026-12-08')).body.answer,/لم أجد/);
-assert.match((await freshnessMock(freshQuote,'الإصدار 9.8.7 صدر 8 ديسمبر 2026.','2026-12-08')).body.answer,/9\.8\.7/);
-console.log('PASS_7_7: bounded fresh search, official domain restriction, stale event and wrong-language rejection.');
-
-let extractCalls=0,modelCalls=0;
-const extractedQuote='Latest stable version 9.8.7 released December 8, 2026.';
-const extractionReview=await handleBrain(req({...browserRequest,question:'ما آخر إصدار مستقر من البرنامج من الموقع الرسمي https://example.org/downloads/؟'}),economyEnv,reply,async(url,opts)=>{
- const b=JSON.parse(opts.body);
- if(url==='https://api.tavily.com/search')return {ok:true,json:async()=>({results:[{url:'https://example.org/downloads/release/old',title:'Old version',content:'Version 9.1.0 released May 10, 2026.'}]})};
- if(url==='https://api.tavily.com/extract'){
-  extractCalls++;assert.ok(b.urls.includes('https://example.org/downloads/'));assert.ok(b.urls.length<=2);assert.equal(b.extract_depth,'basic');assert.equal(b.chunks_per_source,2);
-  return {ok:true,json:async()=>({results:[{url:'https://example.org/downloads/',raw_content:'Official downloads. '+extractedQuote+' '+('padding '.repeat(1500))},{url:'https://untrusted.invalid/',raw_content:'False source'}]})};
- }
- modelCalls++;
- if(b.tool_choice==='auto')return out(call('internet_search','latest release site:example.org https://example.org/downloads/'));
- const payload=JSON.parse(b.messages[1].content);assert.ok(payload.sources.length<=3);assert.ok(payload.sources.every(e=>e.excerpt.length<=650));assert.equal(payload.sources[0].extracted,true);assert.match(payload.sources[0].excerpt,/9\.8\.7/);
- return out({content:JSON.stringify({status:'supported',claims:[{text:'الإصدار 9.8.7 صدر 8 ديسمبر 2026.',source_id:1,quote:extractedQuote}],caveat:''})});
-},fixedReviewDate);
-assert.equal(extractCalls,1);assert.equal(modelCalls,2);assert.equal(extractionReview.status,200);assert.match(extractionReview.body.answer,/9\.8\.7/);assert.equal(extractionReview.body.sources[0].url,'https://example.org/downloads/');
-console.log('PASS_7_8: direct bounded official extraction, off-domain rejection and unchanged model call count.');
+const good=await serperReview();
+assert.equal(good.res.status,200);assert.match(good.res.body.answer,/3\.15\.3/);assert.equal(good.res.body.sources.length,2);assert.equal(good.calls.length,3);
+for(const claim of [
+ {...correct,text:'Python 3.15.3 صدر في 25 أكتوبر 2026.'},
+ {...correct,text:'Python 3.15.3 was released December 8, 2026.'},
+ {...correct,text:'Python 3.15.3 صدر في 8 أكتوبر 2026.'},
+ {...correct,quote:'Python 3.15.3 - Dec. 8, 2025'}
+]){
+ const {res}=await serperReview({claim});assert.equal(res.status,200);assert.match(res.body.answer,/لم أجد/);
+}
+const stale=await serperReview({searchRows:[{title:'Release',link:'https://www.python.org/downloads/',snippet:'Latest stable Python 3.14.5 released May 10, 2026.'}],claim:{text:'Python 3.14.5 صدر 10 مايو 2026.',source_id:1,quote:'Latest stable Python 3.14.5 released May 10, 2026.'}});
+assert.match(stale.res.body.answer,/لم أجد/);
+const synthesisFallback=await serperReview({primary429:true});
+assert.match(synthesisFallback.res.body.answer,/3\.15\.3/);assert.equal(synthesisFallback.calls.at(-1).b.model,'openai/gpt-oss-20b');assert.equal(synthesisFallback.calls.filter(x=>x.url.includes('serper.dev')).length,1);
+const routingFallback=await serperReview({route429:true});
+assert.equal(routingFallback.res.status,200);assert.equal(routingFallback.calls[1].b.model,'openai/gpt-oss-20b');
+const exhausted=await serperReview({primary429:true,modelStatus:429});assert.equal(exhausted.res.status,429);assert.equal(exhausted.calls.length,4);
+const otherError=await serperReview({modelStatus:500});assert.equal(otherError.res.status,502);assert.equal(otherError.calls.length,3);
+const failedSearch=await serperReview({searchStatus:429});assert.equal(failedSearch.res.status,429);assert.equal(failedSearch.calls.length,2);
+const empty=await serperReview({searchRows:[]});assert.equal(empty.res.status,502);assert.equal(empty.calls.length,2);
+const mismatch=await serperReview({mismatch:true});assert.equal(mismatch.res.status,502);assert.equal(mismatch.calls.length,2);
+const missing=await serperReview({mode:{...env,SEARCH_MODE:'serper'}});assert.equal(missing.res.status,503);assert.equal(missing.calls.length,1);
+console.log('PASS_7_9: Serper only, bounded official evidence, abbreviated dates, Arabic guard, 429-only GPT-OSS 20B fallback, no duplicate search; mocked providers.');
