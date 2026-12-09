@@ -12,7 +12,7 @@ const out=message=>({ok:true,json:async()=>({choices:[{message}]})});
 const call=(name,query)=>({tool_calls:[{id:'call_test',type:'function',function:{name,arguments:JSON.stringify({query})}}]});
 let hits=0;
 const direct=await handleBrain(req(input),env,reply,async(url,opts)=>{
- const body=JSON.parse(opts.body);hits++;assert.equal(body.model,'openai/gpt-oss-120b');assert.equal(body.tool_choice,'auto');assert.equal(body.response_format,undefined);assert.match(body.messages[0].content,/بشير قديش/);assert.match(body.messages[0].content,/language of the newest actual user message/);assert.match(body.messages[0].content,/not a request for information/);assert.doesNotMatch(body.messages[0].content,/zero to two context-appropriate emoji/);return out({content:'تفضل، اسألني.'});
+ const body=JSON.parse(opts.body);hits++;assert.equal(body.model,'openai/gpt-oss-120b');assert.equal(body.tool_choice,'auto');assert.equal(body.response_format,undefined);assert.match(body.messages[0].content,/بشير قديش/);assert.match(body.messages[0].content,/language of the newest actual user message/);assert.match(body.messages[0].content,/not a request for information/);assert.match(body.messages[0].content,/arithmetic, units, signs, edge cases/);assert.match(body.messages[0].content,/Never fabricate personal facts/);assert.doesNotMatch(body.messages[0].content,/zero to two context-appropriate emoji/);return out({content:'تفضل، اسألني.'});
 });
 assert.equal(hits,1);assert.equal(direct.body.answer,'تفضل، اسألني.');
 const warmReply=await handleBrain(req({...input,question:'صباح الخير',style:'warm'}),env,reply,async(url,opts)=>{
@@ -32,7 +32,7 @@ let stages=[];
 const web=await handleBrain(req({...input,question:'ابحث عن مواقع عن الذرة'}),env,reply,async(url,opts)=>{
  const body=JSON.parse(opts.body);
  if(body.tool_choice==='auto'){stages.push('main');return out(call('internet_search','مواقع عن الذرة'))}
- stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.response_format,undefined);
+ stages.push('search');assert.match(body.messages[0].content,/Original question: ابحث عن مواقع عن الذرة/);assert.deepEqual(body.tools,[{type:'browser_search'}]);assert.equal(body.citation_options,'enabled');assert.equal(body.reasoning_effort,'low');assert.match(body.messages[0].content,/event date from publication date/);assert.equal(body.response_format,undefined);
  return out({content:'مصدر علمي عن الذرة.',executed_tools:[{type:'function',name:'browser.search',search_results:{results:[{title:'مصدر',url:'https://example.org/atom'},{title:'مكرر',url:'https://example.org/atom/?utm_source=test#intro'},{title:'سيئ',url:'javascript:alert(1)'}]}}]});
 });
 assert.deepEqual(stages,['main','search']);assert.equal(web.body.sources[0].url,'https://example.org/atom');assert.equal(web.body.sources.length,1);
@@ -59,3 +59,13 @@ assert.equal((await handleBrain(req({...lookupRequest,memorySearch:'invalid'}),e
 console.log('PASS_EXPANDED_MEMORY_CONTRACT: optional model-driven local lookup, bounded two-stage protocol, unchanged legacy routes; model mocked.');
 
 console.log('PASS_BRAIN_CONTRACT: native function calling, identity, optional tools, provider errors, source metadata, primary grounded synthesis. Provider mocked; no live claims.');
+
+const truncated=await handleBrain(req({...input,question:'حل معادلة'}),env,reply,async()=>({ok:true,json:async()=>({choices:[{finish_reason:'length',message:{content:'جواب ناقص'}}]})}));
+assert.equal(truncated.status,502);
+assert.equal(truncated.body.error,'Incomplete model response');
+const truncatedWeb=await handleBrain(req({...input,question:'ابحث عن نتائج حديثة'}),env,reply,async(url,opts)=>JSON.parse(opts.body).tool_choice==='auto'?out(call('internet_search','نتائج حديثة')):({ok:true,json:async()=>({choices:[{finish_reason:'length',message:{content:'جواب بحث ناقص',executed_tools:[{browser_results:[{title:'مصدر',url:'https://example.org/source'}]}]}}]})}));
+assert.equal(truncatedWeb.status,502);assert.equal(truncatedWeb.body.stage,'web');
+assert.deepEqual(sourcesFrom({executed_tools:[{type:'function',browser_results:[{title:'نتيجة',url:'https://example.org/result'}]}]}),[{title:'نتيجة',url:'https://example.org/result'}]);
+assert.deepEqual(sourcesFrom({content:'https://example.org/invented',executed_tools:[{name:'python',code_results:[{text:'https://example.org/fake'}]}]}),[]);
+assert.deepEqual(sourcesFrom({annotations:[{type:'url_citation',url_citation:{title:'مصدر',url:'https://example.org/cited'}}]}),[{title:'مصدر',url:'https://example.org/cited'}]);
+console.log('PASS_QUALITY_7_2: accuracy policy, no fabricated personal facts, source metadata, incomplete answer rejection. Model outputs mocked; not a live accuracy benchmark.');
