@@ -106,14 +106,14 @@ const economy=await handleBrain(req(browserRequest),economyEnv,reply,async(url,o
  economyCalls.push(url);const b=JSON.parse(opts.body);
  if(url==='https://api.tavily.com/search'){
   assert.equal(opts.headers.Authorization,'Bearer TAVILY_TEST_ONLY');
-  assert.equal(b.search_depth,'basic');assert.equal(b.max_results,3);assert.equal(b.auto_parameters,false);assert.equal(b.include_raw_content,false);assert.equal(b.include_answer,false);
-  return {ok:true,json:async()=>({results:[{url:'https://www.python.org/downloads/',title:'Python',content:'a'.repeat(10000)},{url:'javascript:alert(1)',title:'unsafe',content:'bad'},{url:'https://docs.python.org/3/',title:'Docs',content:'Release details'},{url:'https://example.org/ignored',title:'Ignored',content:'ignored'}]})};
+  assert.equal(b.search_depth,'basic');assert.equal(b.max_results,5);assert.match(b.query,/latest current information official source/);assert.equal(b.include_published_date,true);assert.equal(b.auto_parameters,false);assert.equal(b.include_raw_content,false);assert.equal(b.include_answer,false);
+  return {ok:true,json:async()=>({results:[{url:'https://www.python.org/downloads/',title:'Python',content:'Latest stable version 9.8.7 released December 8, 2026. '+'a'.repeat(10000)},{url:'javascript:alert(1)',title:'unsafe',content:'bad'},{url:'https://docs.python.org/3/',title:'Docs',content:'Release details'}]})};
  }
  assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
  if(b.tool_choice==='auto')return out(call('internet_search','Python latest release'));
  assert.equal(b.tools,undefined);assert.equal(b.tool_choice,undefined);assert.equal(b.reasoning_effort,'low');assert.equal(b.max_completion_tokens,1200);
  const p=JSON.parse(b.messages[1].content);assert.equal(p.sources.length,2);assert.equal(p.sources[0].excerpt.length,650);assert.equal(p.sources[1].host,'docs.python.org');
- return out({content:'النتيجة من الموقع الرسمي [1].'});
+ assert.equal(b.response_format.json_schema.strict,true);return out({content:JSON.stringify({status:'supported',claims:[{text:'الإصدار 9.8.7 صدر 8 ديسمبر 2026.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'}],caveat:''})});
 });
 assert.equal(economy.status,200);assert.deepEqual(economyCalls,['https://api.groq.com/openai/v1/chat/completions','https://api.tavily.com/search','https://api.groq.com/openai/v1/chat/completions']);assert.equal(economy.body.sources.length,2);
 let failedCalls=0;
@@ -124,3 +124,19 @@ assert.equal(noKey.status,503);
 const noEvidence=await handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>url==='https://api.tavily.com/search'?{ok:true,json:async()=>({results:[]})}:out(call('internet_search','Python')));
 assert.equal(noEvidence.status,502);
 console.log('PASS_ECONOMY_7_5: bounded evidence, one Tavily basic search, no built-in browser fallback, no successful result without sources; mocked providers.');
+
+assert.match(economy.body.answer,/9\.8\.7/);
+const mismatched=async(claim)=>handleBrain(req(browserRequest),economyEnv,reply,async(url,opts)=>{
+ if(url==='https://api.tavily.com/search')return {ok:true,json:async()=>({results:[{url:'https://example.org/latest',title:'Release',content:'Latest stable version 9.8.7 released December 8, 2026.'},{url:'https://example.org/old',title:'Old release',content:'Version 9.0.0 released October 7, 2025.'}]})};
+ const b=JSON.parse(opts.body);if(b.tool_choice==='auto')return out(call('internet_search','latest release'));
+ return out({content:JSON.stringify({status:'supported',claims:[claim],caveat:''})});
+});
+for(const claim of [
+ {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'},
+ {text:'الإصدار 9.8.7 صدر 8 أكتوبر 2026.',source_id:1,quote:'Latest stable version 9.8.7 released December 8, 2026.'},
+ {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:2,quote:'Version 9.0.0 released October 7, 2025.'},
+ {text:'الإصدار 9.8.7 صدر 7 أكتوبر 2025.',source_id:1,quote:'Latest stable version 9.8.7 released October 7, 2025.'}
+]){
+ const result=await mismatched(claim);assert.equal(result.status,200);assert.match(result.body.answer,/لم أجد/);assert.doesNotMatch(result.body.answer,/9\.8\.7/);
+}
+console.log('PASS_7_6: freshness query, structured evidence, literal quote and numerical/month verification, mismatched dates rejected, no extra model calls.');
