@@ -181,3 +181,26 @@ const cfSearch=await handleBrain(req(reviewQuestion),{...economyEnv,AI_PROVIDER_
 }}},reply,async(url,opts)=>{assert.equal(url,'https://google.serper.dev/search');cfSearchCalls++;return {ok:true,json:async()=>({organic:rows})}},fixedReviewDate);
 assert.equal(cfSearch.status,200);assert.match(cfSearch.body.answer,/3\.15\.3/);assert.equal(cfSearchCalls,1);assert.equal(cfModelCalls,2);
 console.log('PASS_8_0: isolated Cloudflare adapter, forced mode never calls Groq, quota fallback preserves notes, Serper evidence validation retained; providers mocked.');
+
+const olderStable={text:'Python 3.14.11 صدر في 8 ديسمبر 2026.',source_id:1,quote:'Python 3.14.11 - Dec. 8, 2026'};
+const oldStableReview=await serperReview({claim:olderStable});
+assert.match(oldStableReview.res.body.answer,/لم أجد/);
+assert.equal(oldStableReview.calls.length,3);
+const checkHint=JSON.parse(good.calls.at(-1).b.messages[1].content).stableVersionCheck;
+assert.deepEqual(checkHint,{product:'python',highest:'3.15.3',source_id:1});
+const previewRows=[{title:'Stable releases',link:'https://python.org/downloads/',snippet:'Stable Releases · Python 3.9.11 - Dec. 8, 2026 · Python 3.10.2 - Dec. 8, 2026 · Pre-releases · Python 4.0.0rc1 - Dec. 9, 2026 · Python 4.0.0 - Dec. 9, 2026'}];
+const stableNumeric=await serperReview({searchRows:previewRows,claim:{text:'Python 3.10.2 صدر في 8 ديسمبر 2026.',source_id:1,quote:'Python 3.10.2 - Dec. 8, 2026'}});
+assert.match(stableNumeric.res.body.answer,/3\.10\.2/);
+assert.equal(JSON.parse(stableNumeric.calls.at(-1).b.messages[1].content).stableVersionCheck.highest,'3.10.2');
+const noMixed=await serperReview({searchRows:[{title:'Stable releases',link:'https://python.org/downloads/',snippet:'Stable Releases · Python 3.14.11 - Dec. 8, 2026 · OtherApp 99.0.0 - Dec. 8, 2026'}],claim:olderStable});
+assert.match(noMixed.res.body.answer,/3\.14\.11/);
+assert.equal(JSON.parse(noMixed.calls.at(-1).b.messages[1].content).stableVersionCheck,undefined);
+let cfOlderCalls=0,cfOlderSearches=0;
+const cfOlder=await handleBrain(req(reviewQuestion),{...economyEnv,AI_PROVIDER_MODE:'cloudflare-test',AI:{run:async(model,p)=>{
+ cfOlderCalls++;
+ if(p.tool_choice==='auto')return {choices:[{message:call('internet_search','Python latest stable release date site:python.org')}]};
+ assert.equal(JSON.parse(p.messages[1].content).stableVersionCheck.highest,'3.15.3');
+ return {choices:[{message:{content:JSON.stringify({status:'supported',claims:[olderStable],caveat:''})}}]};
+}}},reply,async(url)=>{assert.equal(url,'https://google.serper.dev/search');cfOlderSearches++;return {ok:true,json:async()=>({organic:rows})}},fixedReviewDate);
+assert.match(cfOlder.body.answer,/لم أجد/);assert.equal(cfOlderCalls,2);assert.equal(cfOlderSearches,1);
+console.log('PASS_8_1: independent stable release ordering, same-product check, prerelease exclusion, fail closed on older answer, no extra provider calls.');
