@@ -7,7 +7,7 @@ workers_dev = true
 INTENT_ENABLED = "true"
 INTENT_MODEL = "openai/gpt-oss-120b"
 SEARCH_MODE = "serper"
-MULTI_ENGINE_ENABLED = "false"
+MULTI_ENGINE_ENABLED = "true"
 
 [ai]
 binding = "AI"

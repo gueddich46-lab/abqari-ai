@@ -39,7 +39,7 @@ async function testSerper(request,env,fetcher=fetch){
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  const configured=env.INTENT_ENABLED==='true'&&!!env.GROQ_API_KEY&&typeof env.INTENT_TOKEN==='string'&&env.INTENT_TOKEN.length>=24&&!!env.INTENT_LIMITER;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.1-fallback-memory-review',serperConfigured:!!env.SERPER_API_KEY,searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.1-multi-engine-enabled',serperConfigured:!!env.SERPER_API_KEY,searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
  // Isolated test-only UI. Normal application endpoints retain their original origin and token checks.
  if(path==='/test'||path==='/test/brain'||path==='/test/serper'||path==='/test/cloudflare'||path==='/test/fallback'){
   if(new URL(request.url).origin!==TEST_ORIGIN)return reply({error:'Not found'},404);
