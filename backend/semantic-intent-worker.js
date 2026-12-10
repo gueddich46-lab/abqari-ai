@@ -193,16 +193,26 @@ async function testBrightData(request,env,reply,fetcher=fetch){
 
 function serpApiConfigured(env){return typeof env.SERPAPI_API_KEY==='string'&&!!env.SERPAPI_API_KEY.trim()}
 async function serpApiSearch(env,fetcher,q,english,fresh){
- const u=new URL('https://serpapi.com/search.json');
- for(const [k,v] of Object.entries({engine:'google',q,gl:english?'us':'tn',hl:english?'en':'ar',api_key:env.SERPAPI_API_KEY,...(fresh?{no_cache:'true'}:{})}))u.searchParams.set(k,v);
+ const u=new URL('https://serpapi.com/search');
+ for(const [k,v] of Object.entries({engine:'google',q,gl:english?'us':'tn',hl:english?'en':'ar',output:'json',api_key:env.SERPAPI_API_KEY.trim(),...(fresh?{no_cache:'true'}:{})}))u.searchParams.set(k,v);
+ const signal=AbortSignal.timeout(12000);
+ let r;
  try{
-  const r=await fetcher(u.href,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000)});
-  if(!r.ok)return {ok:false,status:r.status,diagnostic:'search_provider'};
-  const d=await r.json();
-  if(d?.error||d?.search_metadata?.status==='Error')return {ok:false,status:502,diagnostic:'search_provider'};
-  if(typeof d?.search_parameters?.q==='string'&&d.search_parameters.q!==q)return {ok:false,status:502,diagnostic:'query_mismatch'};
-  return {ok:true,organic:Array.isArray(d?.organic_results)?d.organic_results.slice(0,10):[]};
- }catch(err){return {ok:false,status:err?.name==='TimeoutError'||err?.name==='AbortError'?504:502,diagnostic:'request_failed'}}
+  r=await fetcher(u.href,{method:'GET',redirect:'manual',headers:{Accept:'application/json'},signal});
+  if([301,302,303,307,308].includes(r.status)){
+   let target;try{target=new URL(r.headers.get('Location'),u)}catch{return {ok:false,status:r.status,diagnostic:'invalid_redirect'}}
+   if(target.protocol!=='https:'||!['serpapi.com','www.serpapi.com','us-west.serpapi.com'].includes(target.hostname)||target.port||target.username||target.password||!['/search','/search.json'].includes(target.pathname))return {ok:false,status:r.status,diagnostic:'redirect_blocked'};
+   // Rebuild the request from the original parameters; never trust redirect-supplied credentials or query.
+   target.search=u.search;target.hash='';
+   r=await fetcher(target.href,{method:'GET',redirect:'manual',headers:{Accept:'application/json'},signal});
+   if([301,302,303,307,308].includes(r.status))return {ok:false,status:r.status,diagnostic:'redirect_limit'};
+  }
+ }catch(err){return {ok:false,status:err?.name==='TimeoutError'||err?.name==='AbortError'?504:502,diagnostic:err?.name==='TimeoutError'||err?.name==='AbortError'?'connection_timeout':'connection_failed'}}
+ if(!r.ok)return {ok:false,status:r.status,diagnostic:'search_provider'};
+ let d;try{d=await r.json()}catch{return {ok:false,status:502,diagnostic:'invalid_json_response'}}
+ if(d?.error||d?.search_metadata?.status==='Error')return {ok:false,status:502,diagnostic:'provider_reported_error'};
+ if(typeof d?.search_parameters?.q==='string'&&d.search_parameters.q!==q)return {ok:false,status:502,diagnostic:'query_mismatch'};
+ return {ok:true,organic:Array.isArray(d?.organic_results)?d.organic_results.slice(0,10):[]};
 }
 async function testSerpApi(request,env,reply,fetcher=fetch){
  if(!serpApiConfigured(env))return reply({provider:'serpapi',error:'Missing SerpApi API key'},503);

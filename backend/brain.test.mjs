@@ -259,7 +259,7 @@ console.log('PASS_8_2_BRIGHTDATA: parsed organic results, safe configuration, st
 
 const serpEnv={...economyEnv,SERPAPI_API_KEY:'SERPAPI_TEST_ONLY',SERPAPI_ENABLED:'true'};
 const serpRaw=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async(url,opts)=>{
- const u=new URL(url);assert.equal(u.origin,'https://serpapi.com');assert.equal(u.searchParams.get('q'),brightQuery);assert.equal(u.searchParams.get('no_cache'),'true');assert.equal(opts.redirect,'error');
+ const u=new URL(url);assert.equal(u.origin,'https://serpapi.com');assert.equal(u.searchParams.get('q'),brightQuery);assert.equal(u.searchParams.get('no_cache'),'true');assert.equal(opts.redirect,'manual');assert.equal(u.pathname,'/search');
  return {ok:true,json:async()=>({search_parameters:{q:brightQuery},organic_results:rows})};
 });
 assert.equal(serpRaw.status,200);assert.equal(serpRaw.body.groqTokens,0);
@@ -267,7 +267,7 @@ async function fallbackSearchTest(mode,serperStatus=429,serpStatus=200){
  const trace=[];
  const res=await handleBrain(req(reviewQuestion),mode,reply,async(url,opts)=>{
   if(url==='https://google.serper.dev/search'){trace.push('serper');return serperStatus===200?{ok:true,json:async()=>({organic:rows})}:{ok:false,status:serperStatus}}
-  if(url.startsWith('https://serpapi.com/search.json?')){trace.push('serpapi');assert.equal(new URL(url).searchParams.get('no_cache'),'true');return serpStatus===200?{ok:true,json:async()=>({organic_results:rows})}:{ok:false,status:serpStatus}}
+  if(url.startsWith('https://serpapi.com/search?')){trace.push('serpapi');assert.equal(new URL(url).searchParams.get('no_cache'),'true');return serpStatus===200?{ok:true,json:async()=>({organic_results:rows})}:{ok:false,status:serpStatus}}
   if(url==='https://api.brightdata.com/request'){trace.push('brightdata');return {ok:true,json:async()=>({organic:rows.map(r=>({...r,description:r.snippet}))})}}
   assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');const b=JSON.parse(opts.body);
   if(b.tool_choice==='auto'){trace.push('plan');return out(call('internet_search',brightQuery))}
@@ -280,3 +280,16 @@ const healthySearch=await fallbackSearchTest(serpEnv,200);assert.deepEqual(healt
 const disabledSearch=await fallbackSearchTest({...serpEnv,SERPAPI_ENABLED:'false'});assert.equal(disabledSearch.res.status,429);assert.deepEqual(disabledSearch.trace,['plan','serper']);
 const thirdSearch=await fallbackSearchTest({...brightEnv,...serpEnv,BRIGHTDATA_ENABLED:'true'},429,429);assert.equal(thirdSearch.res.body.searchProvider,'brightdata');assert.deepEqual(thirdSearch.trace,['plan','serper','serpapi','brightdata','synthesis']);
 console.log('PASS_SEARCH_FALLBACK: raw and ordered backup, one synthesis, enabled providers only.');
+
+let redirectCalls=0;
+const redirectedSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async(url,opts)=>{
+ redirectCalls++;const u=new URL(url);assert.equal(u.searchParams.get('api_key'),'SERPAPI_TEST_ONLY');assert.equal(u.searchParams.get('q'),brightQuery);
+ if(redirectCalls===1)return {ok:false,status:302,headers:{get:()=> 'https://us-west.serpapi.com/search.json?q=wrong'}};
+ assert.equal(u.hostname,'us-west.serpapi.com');return {ok:true,json:async()=>({organic_results:rows})};
+});assert.equal(redirectedSerp.status,200);assert.equal(redirectCalls,2);
+let blockedCalls=0;
+const blockedSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async()=>{blockedCalls++;return {ok:false,status:302,headers:{get:()=> 'https://example.org/search'}}});
+assert.equal(blockedSerp.body.diagnostic,'redirect_blocked');assert.equal(blockedCalls,1);
+const invalidSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async()=>({ok:true,json:async()=>{throw Error('invalid')}}));assert.equal(invalidSerp.body.diagnostic,'invalid_json_response');
+const networkSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async()=>{throw Error('secret must never be exposed')});assert.equal(networkSerp.body.diagnostic,'connection_failed');assert.ok(!JSON.stringify(networkSerp).includes('secret must'));
+console.log('PASS_SERPAPI_DIAGNOSTICS: official endpoint, bounded trusted redirect, redacted failure classes.');
