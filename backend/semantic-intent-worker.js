@@ -242,6 +242,16 @@ function searchProviderOrder(env){
  if(env.SEARCH_PROVIDER_MODE==='serpapi-test')return serpApiConfigured(env)?['serpapi']:[];
  return [...(env.SERPER_API_KEY?['serper']:[]),...(env.SERPAPI_ENABLED==='true'&&serpApiConfigured(env)?['serpapi']:[]),...(env.BRIGHTDATA_ENABLED==='true'&&brightDataConfigured(env)?['brightdata']:[])];
 }
+// Best-effort cooldown per Worker isolate; diagnostics use an independent map.
+const searchCooldowns=new Map();
+function activeSearchCooldowns(env){
+ return env.SEARCH_COOLDOWN_ENABLED==='true'&&!env.SEARCH_PROVIDER_MODE?(env.SEARCH_DIAGNOSTIC_COOLDOWNS instanceof Map?env.SEARCH_DIAGNOSTIC_COOLDOWNS:searchCooldowns):null;
+}
+function eligibleSearchProviders(env,order=searchProviderOrder(env),now=Date.now()){
+ const state=activeSearchCooldowns(env);
+ if(!state)return order;
+ return order.filter(p=>{const until=state.get(p)||0;if(until>now)return false;state.delete(p);return true});
+}
 async function providerSearch(provider,env,fetcher,q,english,fresh){
  if(provider==='serpapi')return serpApiSearch(env,fetcher,q,english,fresh);
  if(provider==='brightdata')return brightDataSearch(env,fetcher,q,english);
@@ -256,9 +266,9 @@ async function providerSearch(provider,env,fetcher,q,english,fresh){
 
 async function searchEconomical(env,fetcher,question,query,date,reply){
  const fail=(provider,status,diagnostic,code)=>reply({error:'Web search unavailable',stage:'web',provider,providerStatus:status||null,diagnostic},code||(status===429?429:502));
- const order=searchProviderOrder(env);
+ const configuredOrder=searchProviderOrder(env),order=eligibleSearchProviders(env,configuredOrder);
  let provider=order[0]||(env.SEARCH_PROVIDER_MODE==='serpapi-test'?'serpapi':env.SEARCH_PROVIDER_MODE==='brightdata-test'?'brightdata':'serper');
- if(!order.length)return fail(provider,null,'missing_key',503);
+ if(!order.length)return configuredOrder.length?fail(configuredOrder[0],429,'search_cooldown',429):fail(provider,null,'missing_key',503);
  try{
   const fresh=freshnessRequested(question,query),release=fresh&&releaseRequested(question,query),arabic=arabicRequested(question),domains=searchDomains(question,query),now=Date.parse(date);
   const english=!/\p{Script=Arabic}/u.test(query);
@@ -270,7 +280,7 @@ async function searchEconomical(env,fetcher,question,query,date,reply){
   for(const selected of order){
    provider=selected;
    const result=await providerSearch(provider,env,fetcher,searchQuery,english,fresh);
-   if(!result.ok){lastStatus=result.status;lastDiagnostic=result.diagnostic;continue}
+   if(!result.ok){lastStatus=result.status;lastDiagnostic=result.diagnostic;if([402,429].includes(result.status))activeSearchCooldowns(env)?.set(provider,Date.now()+5*60*1000);continue}
    const candidates=[],seen=new Set();
   const clean=(v,n)=>typeof v==='string'?v.replace(/\s+/gu,' ').trim().slice(0,n):'';
   for(const [i,row] of (Array.isArray(result.organic)?result.organic.slice(0,provider==='serper'?5:10):[]).entries()){
@@ -356,4 +366,4 @@ async function handleSemanticIntent(request,env,reply,fetcher=fetch,now=new Date
   return reply({error:'Unverified intent'},502);
  }catch{return reply({error:'Intent request failed'},502)}
 }
-export {handleSemanticIntent,validIntentInput,explicitSourceRequest,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback,brightDataConfigured,testBrightData,serpApiConfigured,testSerpApi};
+export {handleSemanticIntent,validIntentInput,explicitSourceRequest,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback,brightDataConfigured,testBrightData,serpApiConfigured,testSerpApi,eligibleSearchProviders};

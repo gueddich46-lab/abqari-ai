@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const strip=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8').replace(/^import .*;\n/gm,'').split('\nexport {')[0];
 const legacy=strip('./semantic-intent-worker.js');
 const brain=strip('./brain-worker.js').replace("const SYSTEM=","const BRAIN_SYSTEM=").replace("content:SYSTEM+","content:BRAIN_SYSTEM+");
-const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData,testSerpApi}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData,testSerpApi}'].join('\n'))();
+const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData,testSerpApi,testSearchFallback}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData,testSerpApi,testSearchFallback}'].join('\n'))();
 const env={GROQ_API_KEY:'TEST_ONLY',INTENT_ENABLED:'true',INTENT_LIMITER:{limit:async()=>({success:true})}};
 const reply=(body,status=200)=>({body,status});
 const input={question:'سوف أسألك على الصبر',history:[],local:null,timeZone:'Africa/Tunis'};
@@ -293,3 +293,28 @@ assert.equal(blockedSerp.body.diagnostic,'redirect_blocked');assert.equal(blocke
 const invalidSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async()=>({ok:true,json:async()=>{throw Error('invalid')}}));assert.equal(invalidSerp.body.diagnostic,'invalid_json_response');
 const networkSerp=await testSerpApi(req({question:brightQuery}),serpEnv,reply,async()=>{throw Error('secret must never be exposed')});assert.equal(networkSerp.body.diagnostic,'connection_failed');assert.ok(!JSON.stringify(networkSerp).includes('secret must'));
 console.log('PASS_SERPAPI_DIAGNOSTICS: official endpoint, bounded trusted redirect, redacted failure classes.');
+
+const isolatedCooldown=new Map();
+const cooldownEnv={...serpEnv,SEARCH_COOLDOWN_ENABLED:'true',SEARCH_DIAGNOSTIC_COOLDOWNS:isolatedCooldown};
+const firstCooldown=await fallbackSearchTest(cooldownEnv);
+assert.equal(firstCooldown.res.status,200);assert.ok(isolatedCooldown.get('serper')>Date.now());assert.deepEqual(firstCooldown.trace,['plan','serper','serpapi','synthesis']);
+const nextCooldown=await fallbackSearchTest(cooldownEnv,200);
+assert.equal(nextCooldown.res.status,200);assert.deepEqual(nextCooldown.trace,['plan','serpapi','synthesis']);
+isolatedCooldown.set('serper',Date.now()-1);
+const recoveredCooldown=await fallbackSearchTest(cooldownEnv,200);
+assert.deepEqual(recoveredCooldown.trace,['plan','serper','synthesis']);
+const exhaustedCooldown=await fallbackSearchTest(cooldownEnv,429,429);
+assert.equal(exhaustedCooldown.res.status,429);
+const skipAllCooldown=await fallbackSearchTest(cooldownEnv,200,200);
+assert.equal(skipAllCooldown.res.status,429);assert.equal(skipAllCooldown.res.body.diagnostic,'search_cooldown');assert.deepEqual(skipAllCooldown.trace,['plan']);
+const diagnosticSearch=await testSearchFallback(serpEnv,reply,async(url,opts)=>{
+ if(url.startsWith('https://serpapi.com/search?'))return {ok:true,status:200,json:async()=>({organic_results:rows})};
+ assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
+ const p=JSON.parse(opts.body);
+ if(p.tool_choice==='auto')return out(call('internet_search',brightQuery));
+ return out({content:JSON.stringify({status:'supported',claims:[correct],caveat:''})});
+});
+assert.equal(diagnosticSearch.body.cooldownVerified,true);
+assert.deepEqual(diagnosticSearch.body.trace.map(x=>[x.provider,x.simulated,x.status]),[['serper',true,429],['serpapi',false,200]]);
+assert.equal(diagnosticSearch.body.nextEligibleProviders[0],'serpapi');
+console.log('PASS_SEARCH_COOLDOWN: quota switch, skip, expiry, all paused, isolated diagnostic.');

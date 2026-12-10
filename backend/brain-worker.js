@@ -1,4 +1,4 @@
-import {validIntentInput,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback} from './semantic-intent-worker.js';
+import {validIntentInput,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback,eligibleSearchProviders} from './semantic-intent-worker.js';
 import {validateWebSources} from './semantic-intent.js';
 import {validateRagExplanation} from './ai-memory-rag.js';
 const MODEL='openai/gpt-oss-120b';
@@ -169,4 +169,26 @@ async function testQuotaMemory(env,reply,fetcher=fetch){
  return reply({diagnostic:'quota-fallback-memory',passed,simulatedQuotaErrors:true,memoryTest:'fictional supplied notes and history; not persistent storage',steps},passed?200:502);
 }
 
-export {handleBrain,handleBrainExplain,toolRequest,sourcesFrom,searchResponses,testQuotaMemory};
+// Simulate primary quota without spending Serper credit; secondary search and synthesis are live.
+async function testSearchFallback(env,reply,fetcher=fetch){
+ if(!env.SERPER_API_KEY||!env.SERPAPI_API_KEY||!env.GROQ_API_KEY||!env.INTENT_LIMITER)return reply({error:'Search providers not configured'},503);
+ const state=new Map(),trace=[];
+ const diagnosticEnv={...env,SEARCH_PROVIDER_MODE:'',SERPAPI_ENABLED:'true',BRIGHTDATA_ENABLED:'false',SEARCH_COOLDOWN_ENABLED:'true',SEARCH_DIAGNOSTIC_COOLDOWNS:state};
+ const q='ما آخر إصدار مستقر من Python؟ ابحث في الموقع الرسمي واذكر تاريخ صدوره مع المصدر.';
+ const diagnosticFetch=async(url,opts)=>{
+  if(url==='https://google.serper.dev/search'){trace.push({provider:'serper',simulated:true,status:429});return new Response('',{status:429})}
+  const u=new URL(url);
+  if(['serpapi.com','www.serpapi.com','us-west.serpapi.com'].includes(u.hostname)&&u.protocol==='https:'&&['/search','/search.json'].includes(u.pathname)){
+   const step={provider:'serpapi',simulated:false};trace.push(step);
+   try{const r=await fetcher(url,opts);step.status=r.status??(r.ok?200:502);return r}catch(err){step.status=502;throw err}
+  }
+  if(url==='https://api.groq.com/openai/v1/chat/completions')return fetcher(url,opts);
+  throw Error('Unexpected diagnostic destination');
+ };
+ const r=await handleBrain(new Request('https://diagnostic.invalid/brain',{method:'POST',body:JSON.stringify({question:q,history:[],local:null,timeZone:'Africa/Tunis'})}),diagnosticEnv,(body,status=200)=>({body,status}),diagnosticFetch);
+ const nextOrder=eligibleSearchProviders(diagnosticEnv);
+ const cooldownVerified=state.get('serper')>Date.now()&&nextOrder[0]==='serpapi'&&!nextOrder.includes('serper');
+ const passed=r.status===200&&r.body.route==='web'&&r.body.searchProvider==='serpapi'&&trace.some(x=>x.provider==='serper'&&x.simulated&&x.status===429)&&trace.some(x=>x.provider==='serpapi'&&!x.simulated&&x.status===200)&&cooldownVerified;
+ return reply({diagnostic:'search-quota-fallback',passed,simulatedSerperQuota:true,trace,cooldownVerified,nextEligibleProviders:nextOrder,cooldownSeconds:300,cooldownScope:'per-worker-isolate; diagnostic state isolated',answer:r.body.answer||null,sources:r.body.sources||[],httpStatus:r.status,...(!passed&&r.body.error?{error:r.body.error}:{})},passed?200:502);
+}
+export {handleBrain,handleBrainExplain,toolRequest,sourcesFrom,searchResponses,testQuotaMemory,testSearchFallback};
