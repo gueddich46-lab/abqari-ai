@@ -1,0 +1,28 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const {createAbqMemory,abqMemoryCommand,ABQ_MEMORY_KEY,ABQ_MEMORY_V2,abqRankMemory}=new Function(fs.readFileSync(new URL('./personal-memory.js',import.meta.url),'utf8')+'\nreturn {createAbqMemory,abqMemoryCommand,ABQ_MEMORY_KEY,ABQ_MEMORY_V2,abqRankMemory}')();
+const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+const m=createAbqMemory(storage);
+assert.equal(abqMemoryCommand('سجل عندك أنني أحب البرمجة'),'أنني أحب البرمجة');assert.equal(abqMemoryCommand('سجل عندك'),'');assert.equal(abqMemoryCommand('سجل عندكم اليوم'),null);assert.equal(abqMemoryCommand('هل تتذكر أنني أحب البرمجة؟'),null);
+assert.deepEqual(m.context(),[]);m.add('أحب البرمجة');m.add('أحب البرمجة');assert.deepEqual(m.context(),['أحب البرمجة']);
+const id=m.load().notes[0].id;m.edit(id,'أحب الرسم');assert.deepEqual(m.context(),['أحب الرسم']);
+m.enable(false);assert.deepEqual(m.context(),[]);assert.equal(m.load().notes.length,1);m.enable(true);m.remove(id);assert.deepEqual(m.context(),[]);
+for(let i=0;i<12;i++)m.add('معلومة '+i);
+assert.throws(()=>m.add('زيادة'),/ممتلئة/);assert.throws(()=>m.add('x'.repeat(181)),/180/);assert.equal(m.load().notes.length,12);m.clear();assert.deepEqual(m.context(),[]);
+data.set(ABQ_MEMORY_KEY,'invalid');assert.throws(()=>m.add('do not overwrite'));assert.equal(data.get(ABQ_MEMORY_KEY),'invalid');
+console.log('PASS_PERSONAL_STORAGE: explicit command boundaries, duplicate prevention, edit, disable, capacity, deletion and corrupt-store preservation.');
+
+const legacy={enabled:true,notes:[{id:'original',text:'اسم قطتي ميمي'}]};
+data.set(ABQ_MEMORY_KEY,JSON.stringify(legacy));
+const expanded=createAbqMemory(storage,true);
+assert.equal(expanded.max,1000);assert.equal(expanded.load().notes[0].text,legacy.notes[0].text);
+assert.equal(data.get(ABQ_MEMORY_KEY),JSON.stringify(legacy));
+const seed=expanded.load();for(let i=0;i<998;i++)seed.notes.push({id:'n'+i,text:'معلومة رقم '+i,category:'متنوعة'});
+data.set(ABQ_MEMORY_V2,JSON.stringify(seed));expanded.add('أحب الرسم','هوايات وتفضيلات');assert.equal(expanded.load().notes.length,1000);
+assert.throws(()=>expanded.add('تجاوز الحد'),/ممتلئة/);
+assert.equal(expanded.canSearch(),true);assert.deepEqual(expanded.context('اسم قطتي حيوان أليف'),['اسم قطتي ميمي']);
+assert.ok(expanded.context('شنوة الهواية اللي نحبها؟').includes('أحب الرسم'));
+assert.ok(expanded.context('معلومة').length<=12);assert.deepEqual(expanded.context('سؤال عن الفيزياء'),[]);
+expanded.enable(false);assert.equal(expanded.canSearch(),false);assert.deepEqual(expanded.context('قطتي'),[]);expanded.enable(true);
+expanded.clear();assert.equal(expanded.load().notes.length,0);assert.equal(data.get(ABQ_MEMORY_KEY),JSON.stringify(legacy));
+console.log('PASS_EXPANDED_STORAGE: 1000 notes, old memory copied once, capacity enforced, bounded ranking and opt-out, legacy data preserved.');

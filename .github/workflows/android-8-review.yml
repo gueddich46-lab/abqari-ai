@@ -1,4 +1,4 @@
-name: Build private Abqari 8.2 Android APK
+name: Build private Abqari 8.3 Android APK
 on:
   push:
     branches: [abqari-8-0-multi-engine-review]
@@ -23,16 +23,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Build pinned local knowledge and Android interface
-        run: |
-          python3 backend/import-tafsir-review.py
-          python3 backend/build-quran-review.py
-          python3 backend/build-https-preview.py
-          python3 backend/build-tafsir-preview.py
-          python3 backend/build-android-8-review.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned UI dependencies
+        run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1 katex@0.19.1
+      - name: Build restored 7.1 interface and pinned local knowledge
+        run: python3 backend/build-android-8-review.py
       - name: Browser smoke test (mocked brain, local memory, no live API keys)
         run: |
-          npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
           node backend/android-8-smoke.mjs
       - name: Generate project icon
@@ -46,15 +45,15 @@ jobs:
           cd android-review
           gradle --no-daemon assembleDebug
           mkdir -p ../apk-review
-          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.2-PRIVATE-TEST.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.3-PRIVATE-TEST.apk
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
-          "$APKSIGNER" verify --verbose ../apk-review/ABQARI-AI-8.2-PRIVATE-TEST.apk
+          "$APKSIGNER" verify --verbose ../apk-review/ABQARI-AI-8.3-PRIVATE-TEST.apk
           cd ../apk-review
-          sha256sum ABQARI-AI-8.2-PRIVATE-TEST.apk > SHA256.txt
+          sha256sum ABQARI-AI-8.3-PRIVATE-TEST.apk > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ABQARI-AI-8.2-PRIVATE-TEST
+          name: ABQARI-AI-8.3-PRIVATE-TEST
           path: apk-review/
           if-no-files-found: error
           retention-days: 30

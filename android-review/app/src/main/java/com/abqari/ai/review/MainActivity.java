@@ -8,7 +8,7 @@ import android.graphics.Color;
 import android.widget.Toast;
 import java.io.*;
 public class MainActivity extends Activity {
- private static final String HOME="https://appassets.androidplatform.net/assets/index.html";
+ private static final String HOME="https://appassets.androidplatform.net/assets/abqari-7-1-display-review.html";
  private WebView web;
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
    @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
     Uri u=request.getUrl();
     if("appassets.androidplatform.net".equals(u.getHost())){
-     if("https".equals(u.getScheme())&&"/assets/index.html".equals(u.getPath())){
+     if("https".equals(u.getScheme())&&"/assets/abqari-7-1-display-review.html".equals(u.getPath())){
       try{return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));}
       catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream("Asset unavailable".getBytes()));}
      }

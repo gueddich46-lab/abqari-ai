@@ -1,5 +1,6 @@
 import {handleSemanticIntent,brightDataConfigured,testBrightData} from './semantic-intent-worker.js';
 import {handleBrain,handleBrainExplain,testQuotaMemory} from './brain-worker.js';
+import {handleRag} from './ai-memory-rag-worker.js';
 const ORIGIN='https://gueddich46-lab.github.io';
 const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin'};
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
@@ -40,7 +41,7 @@ async function testSerper(request,env,fetcher=fetch){
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  const configured=env.INTENT_ENABLED==='true'&&!!env.GROQ_API_KEY&&typeof env.INTENT_TOKEN==='string'&&env.INTENT_TOKEN.length>=24&&!!env.INTENT_LIMITER;
- if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.2-android-review',serperConfigured:!!env.SERPER_API_KEY,brightDataConfigured:brightDataConfigured(env),searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
+ if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.3-android-display-review',serperConfigured:!!env.SERPER_API_KEY,brightDataConfigured:brightDataConfigured(env),searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
  // Isolated test-only UI. Normal application endpoints retain their original origin and token checks.
  if(path==='/test'||path==='/test/brain'||path==='/test/serper'||path==='/test/cloudflare'||path==='/test/fallback'||path==='/test/brightdata'||path==='/test/brightdata-brain'){
   if(new URL(request.url).origin!==TEST_ORIGIN)return reply({error:'Not found'},404);
@@ -59,11 +60,12 @@ export default {async fetch(request,env){
  if(request.headers.get('Origin')===APP_ORIGIN){
   const appHeaders={...headers,'Access-Control-Allow-Origin':APP_ORIGIN};
   const appReply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:appHeaders});
-  if(!['/brain','/brain-explain'].includes(path))return appReply({error:'Not found'},404);
+  if(!['/brain','/brain-explain','/memory-rag'].includes(path))return appReply({error:'Not found'},404);
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers:appHeaders});
   if(request.method!=='POST')return appReply({error:'Not found'},404);
   if(!configured)return appReply({error:'Intent preview disabled'},503);
   if(request.headers.get('Authorization')!=='Bearer '+env.INTENT_TOKEN)return appReply({error:'Unauthorized'},401);
+  if(path==='/memory-rag')return handleRag(request,{...env,RAG_ENABLED:'true',RAG_LIMITER:env.INTENT_LIMITER},appReply);
   return path==='/brain'?handleBrain(request,env,appReply):handleBrainExplain(request,env,appReply);
  }
  if(request.headers.get('Origin')!==ORIGIN)return reply({error:'Forbidden origin'},403);
