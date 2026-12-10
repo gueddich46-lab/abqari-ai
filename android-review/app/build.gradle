@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.abqari.ai.review'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.abqari.ai.review'
+        minSdk 23
+        targetSdk 34
+        versionCode 82
+        versionName '8.2-private-review'
+    }
+}

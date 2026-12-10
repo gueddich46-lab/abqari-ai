@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {chromium} from 'playwright';
+const html=fs.readFileSync('android-review/app/src/main/assets/index.html','utf8');
+const origin='https://appassets.androidplatform.net';
+const endpoint='https://abqari-multi-80-test.gueddich46.workers.dev';
+const browser=await chromium.launch({headless:true});
+const page=await browser.newPage({viewport:{width:390,height:844}});
+const errors=[];const requests=[];
+page.on('pageerror',e=>errors.push(e.message));
+await page.route('**/*',async r=>{
+ const req=r.request(),url=req.url();
+ if(url===origin+'/assets/index.html')return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
+ if(url===endpoint+'/brain'){
+  const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
+  if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+  const data=req.postDataJSON();requests.push(data);
+  assert.equal(req.headers().authorization,'Bearer TEST_ONLY_NOT_A_REAL_SECRET_123456');
+  if(data.memorySearch==='available')return r.fulfill({headers,contentType:'application/json',body:JSON.stringify({route:'personal-memory',query:'دفتر',answer:''})});
+  return r.fulfill({headers,contentType:'application/json',body:JSON.stringify({route:'general',query:'',answer:data.memory?.includes('دفتر مرجان بنفسجي')?'مرجان بنفسجي':'12'})});
+ }
+ return r.abort();
+});
+await page.goto(origin+'/assets/index.html');
+await page.locator('input[type=password]').fill('TEST_ONLY_NOT_A_REAL_SECRET_123456');
+await page.locator('#prompt').fill('كم حاصل جمع 7 و5؟');
+await page.locator('#form button[type=submit]').click();
+await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('12'));
+assert.equal(requests.length,1);
+await page.locator('#prompt').fill('سجل عندك دفتر مرجان بنفسجي');
+await page.locator('#form button[type=submit]').click();
+await page.waitForFunction(()=>localStorage.getItem('abqari.android.notes.v1')?.includes('مرجان بنفسجي'));
+assert.equal(requests.length,1);
+await page.reload();await page.locator('input[type=password]').fill('TEST_ONLY_NOT_A_REAL_SECRET_123456');
+await page.locator('#prompt').fill('ما اسم دفتري؟');
+await page.locator('#form button[type=submit]').click();
+await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('مرجان بنفسجي'));
+assert.equal(requests.length,3);assert.equal(requests[1].memory,undefined);assert.deepEqual(requests[2].memory,['دفتر مرجان بنفسجي']);
+assert.deepEqual(errors,[]);
+await browser.close();console.log('PASS_ANDROID_8_2_UI: mock brain, local notes across reload, no real credentials.');
