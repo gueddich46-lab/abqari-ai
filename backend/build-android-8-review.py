@@ -29,7 +29,8 @@ swap("function semanticPreviewFetch(url,opts){", """function androidNotes(){try{
 function writeAndroidNotes(notes){localStorage.setItem('abqari.android.notes.v1',JSON.stringify(notes))}
 function addAndroidNote(v){if(v.length>180)throw Error('المعلومة لا تتجاوز 180 حرفًا.');const notes=androidNotes();if(notes.includes(v))return;if(notes.length>=12)throw Error('الذاكرة التجريبية تتسع لـ12 معلومة؛ احذف معلومة قديمة.');writeAndroidNotes([...notes,v])}
 async function semanticPreviewFetch(url,opts){""")
-swap(" return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});", """ const sendRequest=body=>fetch(url,{...opts,body,headers:{...opts.headers,Authorization:'Bearer '+token}});
+swap(" if(token.length<24)throw Error('أدخل رمز تجربة المحرك الجديد.');\n return fetch(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token}});", """ if(token.length<24)throw Error('أدخل رمز تجربة المحرك الجديد.');
+ const sendRequest=body=>fetch(url,{...opts,body,headers:{...opts.headers,Authorization:'Bearer '+token}});
  if(url!==INTENT_PREVIEW_ENDPOINT+'/brain')return sendRequest(opts.body);
  const notes=androidNotes();if(!notes.length)return sendRequest(opts.body);
  const body=JSON.parse(opts.body);
