@@ -25,13 +25,15 @@ try{
  async function ready(){await page.waitForFunction(()=>document.documentElement.classList.contains('abq-fixed')&&!document.documentElement.classList.contains('abq-booting'));assert.equal(await page.locator('.abq-connection-dialog input[type=password]').count(),1);assert.equal(await page.locator('dialog[open]').count(),0)}
  async function auth(){await page.locator('.abq-connection-open').click();await page.locator('.abq-connection-dialog input[type=password]').fill(key);await page.locator('.abq-connection-dialog').getByRole('button',{name:'إغلاق',exact:true}).click()}
  async function ask(q,pattern){await page.locator('#prompt').fill(q);await page.locator('#form button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await page.locator('#messages .assistant').last().innerText(),pattern)}
- await page.addInitScript(()=>{window.AbqariNativeVoice={start(id){window.abqariNativeSpeechEvent(id,'start','');window.abqariNativeSpeechEvent(id,'result','مرحبا من تونس')},stop(){}}});
+ await page.addInitScript(()=>{window.AbqariNativeVoice={start(id){window.abqariNativeSpeechEvent(id,'start','');window.abqariNativeSpeechEvent(id,'result','مرحبا من تونس')},stop(){},stopReading(){},listVoices(){},speak(id,text,choice){window.__spoken=text;window.abqariNativeReadingEvent(id,'start');window.abqariNativeReadingEvent(id,'end')}}});
  await page.goto(home);await ready();await auth();
  await page.locator('#abq-mic').click();
  assert.equal(await page.locator('#prompt').inputValue(),'مرحبا من تونس');
  assert.equal(requests.length,0);
  await page.locator('#prompt').fill('');
  await ask('كم حاصل جمع 7 و5؟',/12/);assert.equal(requests.length,1);
+ await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى هذه الإجابة'}).click();
+ assert.equal(await page.evaluate(()=>window.__spoken),'12');assert.equal(requests.length,1);
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
  await page.reload();await ready();await auth();await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
