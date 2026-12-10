@@ -32,7 +32,7 @@ try{
  assert.equal(requests.length,0);
  await page.locator('#prompt').fill('');
  await ask('كم حاصل جمع 7 و5؟',/12/);assert.equal(requests.length,1);
- await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى هذه الإجابة'}).click();
+ await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى الإجابة',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.__spoken),'12');assert.equal(requests.length,1);
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
