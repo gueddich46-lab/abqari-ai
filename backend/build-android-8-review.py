@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='abqari-ui-') as tmp:
         subprocess.run(['node','--check',str(stage/'backend'/name)],check=True)
     subprocess.run(['node',str(stage/'backend/personal-memory.test.mjs')],check=True)
     for script in ['import-tafsir-review.py','build-quran-review.py','build-https-preview.py','build-tafsir-preview.py']:
-        subprocess.run([sys.executable,str(stage/'backend'/script)],check=True)
+        subprocess.run([sys.executable,str(stage/'backend'/script)],cwd=stage,check=True)
     html=(stage/'review-output/abqari-4-0-tafsir-review.html').read_text(encoding='utf-8')
 html=swap(html,"const ONLINE_OK=location.origin==='https://gueddich46-lab.github.io';","const ONLINE_OK=location.origin==='https://appassets.androidplatform.net';")
 html=swap(html,"const API_ENDPOINT='https://abqari-ai-server.gueddich46.workers.dev';","const API_ENDPOINT='';")
