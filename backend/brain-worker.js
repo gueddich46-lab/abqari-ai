@@ -130,4 +130,43 @@ async function handleBrainExplain(request,env,reply,fetcher=fetch){
   return result?reply({points:result}):reply({error:'No verified explanation'},502);
  }catch(e){return reply({error:'Explanation failed'},e.status===429?429:502)}
 }
-export {handleBrain,handleBrainExplain,toolRequest,sourcesFrom,searchResponses};
+
+// Authenticated diagnostic only: inject quota errors locally, never exhaust real Groq quota.
+// Fictional context, no persistent storage or web searches.
+async function testQuotaMemory(env,reply,fetcher=fetch){
+ if(!env.GROQ_API_KEY||typeof env.AI?.run!=='function'||!env.INTENT_LIMITER)return reply({error:'Providers not configured'},503);
+ const note='اسم دفتر الاختبار المحفوظ هو مرجان بنفسجي.';
+ const history=[{role:'user',content:'لون حقيبة الاختبار أزرق سماوي.'},{role:'assistant',content:'فهمت لون حقيبة الاختبار.'}];
+ const question='اذكر اسم الدفتر المحفوظ في الذاكرة ولون الحقيبة من محادثتنا السابقة. أجب بالاسم واللون فقط.';
+ const steps=[];
+ for(const simulateBoth of [false,true]){
+  const trace=[];
+  const diagnosticEnv={...env,MULTI_ENGINE_ENABLED:'true',AI_PROVIDER_MODE:'',AI:{run:async(model,body)=>{
+   const step={provider:'cloudflare',model,simulated:false};trace.push(step);
+   try{const result=await env.AI.run(model,body);step.status=200;return result}catch(e){step.status=Number(e?.status??e?.statusCode)||502;throw e}
+  }}};
+  const diagnosticFetch=async(url,opts)=>{
+   if(url!=='https://api.groq.com/openai/v1/chat/completions')throw Error('Unexpected external request in memory diagnostic');
+   const model=JSON.parse(opts.body).model;
+   if(!['openai/gpt-oss-120b','openai/gpt-oss-20b'].includes(model))throw Error('Unexpected model');
+   const simulated=model==='openai/gpt-oss-120b'||simulateBoth;
+   const step={provider:'groq',model,simulated};trace.push(step);
+   if(simulated){step.status=429;return new Response('',{status:429})}
+   try{const r=await fetcher(url,opts);step.status=r.status;return r}catch(e){step.status=502;throw e}
+  };
+  const r=await handleBrain(new Request('https://diagnostic.invalid/brain',{method:'POST',body:JSON.stringify({question,history,local:null,timeZone:'Africa/Tunis',memory:[note],memorySearch:'done'})}),diagnosticEnv,(body,status=200)=>({body,status}),diagnosticFetch);
+  const answer=typeof r.body?.answer==='string'?r.body.answer:'';
+  const expected=simulateBoth?'cloudflare':'groq';
+  const expectedModel=simulateBoth?'@cf/openai/gpt-oss-120b':'openai/gpt-oss-20b';
+  const last=trace.at(-1);
+  const normalized=answer.normalize('NFKC').replace(/\p{M}/gu,'');
+  const noteRecovered=normalized.includes('مرجان بنفسجي');
+  const historyRecovered=normalized.includes('أزرق سماوي')||normalized.includes('ازرق سماوي');
+  const passed=r.status===200&&r.body.route==='general'&&last?.provider===expected&&last?.model===expectedModel&&!last.simulated&&last.status===200&&noteRecovered&&historyRecovered;
+  steps.push({test:simulateBoth?'groq_both_to_cloudflare':'groq_120b_to_20b',passed,httpStatus:r.status,trace,answer,noteRecovered,historyRecovered,...(r.status!==200?{error:r.body?.error||'Request failed'}:{})});
+ }
+ const passed=steps.every(s=>s.passed);
+ return reply({diagnostic:'quota-fallback-memory',passed,simulatedQuotaErrors:true,memoryTest:'fictional supplied notes and history; not persistent storage',steps},passed?200:502);
+}
+
+export {handleBrain,handleBrainExplain,toolRequest,sourcesFrom,searchResponses,testQuotaMemory};

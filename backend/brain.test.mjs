@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const strip=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8').replace(/^import .*;\n/gm,'').split('\nexport {')[0];
 const legacy=strip('./semantic-intent-worker.js');
 const brain=strip('./brain-worker.js').replace("const SYSTEM=","const BRAIN_SYSTEM=").replace("content:SYSTEM+","content:BRAIN_SYSTEM+");
-const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom}'].join('\n'))();
+const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory}'].join('\n'))();
 const env={GROQ_API_KEY:'TEST_ONLY',INTENT_ENABLED:'true',INTENT_LIMITER:{limit:async()=>({success:true})}};
 const reply=(body,status=200)=>({body,status});
 const input={question:'سوف أسألك على الصبر',history:[],local:null,timeZone:'Africa/Tunis'};
@@ -204,3 +204,27 @@ const cfOlder=await handleBrain(req(reviewQuestion),{...economyEnv,AI_PROVIDER_M
 }}},reply,async(url)=>{assert.equal(url,'https://google.serper.dev/search');cfOlderSearches++;return {ok:true,json:async()=>({organic:rows})}},fixedReviewDate);
 assert.match(cfOlder.body.answer,/لم أجد/);assert.equal(cfOlderCalls,2);assert.equal(cfOlderSearches,1);
 console.log('PASS_8_1: independent stable release ordering, same-product check, prerelease exclusion, fail closed on older answer, no extra provider calls.');
+
+let diagnosticGroq=0,diagnosticCloudflare=0;
+function verifyDiagnosticContext(p){
+ assert.match(p.messages[0].content,/مرجان بنفسجي/);
+ assert.ok(p.messages.some(m=>m.role==='user'&&m.content.includes('أزرق سماوي')));
+ assert.match(p.messages.at(-1).content,/اسم الدفتر/);
+}
+const diagnosticEnv={...economyEnv,MULTI_ENGINE_ENABLED:'false',AI:{run:async(model,p)=>{
+ diagnosticCloudflare++;assert.equal(model,'@cf/openai/gpt-oss-120b');verifyDiagnosticContext(p);
+ return {choices:[{message:{content:'مرجان بنفسجي، أزرق سماوي'}}]};
+}}};
+const diagnosticResult=await testQuotaMemory(diagnosticEnv,reply,async(url,opts)=>{
+ diagnosticGroq++;const p=JSON.parse(opts.body);assert.equal(p.model,'openai/gpt-oss-20b');verifyDiagnosticContext(p);
+ return {ok:true,status:200,json:async()=>({choices:[{message:{content:'مرجان بنفسجي، أزرق سماوي'}}]})};
+});
+assert.equal(diagnosticResult.status,200);assert.equal(diagnosticResult.body.passed,true);
+assert.equal(diagnosticGroq,1);assert.equal(diagnosticCloudflare,1);
+assert.deepEqual(diagnosticResult.body.steps.map(s=>s.trace.map(t=>[t.model,t.simulated,t.status])),[
+ [['openai/gpt-oss-120b',true,429],['openai/gpt-oss-20b',false,200]],
+ [['openai/gpt-oss-120b',true,429],['openai/gpt-oss-20b',true,429],['@cf/openai/gpt-oss-120b',false,200]]
+]);
+const wrongDiagnostic=await testQuotaMemory(diagnosticEnv,reply,async()=>({ok:true,status:200,json:async()=>({choices:[{message:{content:'لا أعرف'}}]})}));
+assert.equal(wrongDiagnostic.status,502);assert.equal(wrongDiagnostic.body.steps[0].passed,false);
+console.log('PASS_8_1_QUOTA_MEMORY: simulated 429s, one request per fallback provider, same fictional memory and history, incorrect recall rejected.');
