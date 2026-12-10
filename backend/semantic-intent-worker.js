@@ -146,10 +146,56 @@ function releaseRankingAccepts(proof,ranking){
  return claimed.includes(ranking.highest.version)&&claimed.every(v=>!ranking.versions.includes(v)||compareReleaseVersions(v,ranking.highest.version)===0);
 }
 
+// Bright Data review adapter: one parsed Google request, no retry or fallback.
+function brightDataConfigured(env){
+ return typeof env.BRIGHTDATA_API_KEY==='string'&&!!env.BRIGHTDATA_API_KEY.trim()&&typeof env.BRIGHTDATA_SERP_ZONE==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(env.BRIGHTDATA_SERP_ZONE);
+}
+async function brightDataSearch(env,fetcher,q,english){
+ if(!brightDataConfigured(env))return {ok:false,status:503,diagnostic:'missing_brightdata_configuration'};
+ const url=new URL('https://www.google.com/search');
+ url.searchParams.set('q',q);url.searchParams.set('gl',english?'us':'tn');url.searchParams.set('hl',english?'en':'ar');url.searchParams.set('brd_json','1');
+ try{
+  const r=await fetcher('https://api.brightdata.com/request',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.BRIGHTDATA_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({zone:env.BRIGHTDATA_SERP_ZONE,url:url.href,format:'raw'}),signal:AbortSignal.timeout(20000)});
+  if(!r.ok)return {ok:false,status:r.status,diagnostic:'search_provider'};
+  let data;try{data=await r.json()}catch{return {ok:false,status:502,diagnostic:'invalid_json'}}
+  if(typeof data?.input?.original_url==='string'){
+   let original;try{original=new URL(data.input.original_url)}catch{return {ok:false,status:502,diagnostic:'query_mismatch'}}
+   if(original.searchParams.get('q')!==q)return {ok:false,status:502,diagnostic:'query_mismatch'};
+  }
+  if(!Array.isArray(data?.organic))return {ok:false,status:502,diagnostic:'missing_organic_results'};
+  const organic=data.organic.slice(0,10).map(row=>({title:row?.title,link:row?.link,snippet:typeof row?.description==='string'?row.description:row?.snippet,date:row?.date}));
+  return {ok:true,organic};
+ }catch(e){return {ok:false,status:e?.name==='TimeoutError'||e?.name==='AbortError'?504:502,diagnostic:'request_failed'}}
+}
+async function testBrightData(request,env,reply,fetcher=fetch){
+ if(!brightDataConfigured(env))return reply({provider:'brightdata',error:'Missing Bright Data API key or SERP zone'},503);
+ if(!(await env.INTENT_LIMITER.limit({key:'abqari-brightdata-test'})).success)return reply({error:'Rate limit'},429);
+ try{
+  const raw=await request.text();if(new TextEncoder().encode(raw).length>4000)return reply({error:'Request too large'},413);
+  let d;try{d=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
+  const q=typeof d?.question==='string'?d.question.trim():'';
+  if(!q||q.length>400)return reply({error:'Search query must contain 1–400 characters'},400);
+  const result=await brightDataSearch(env,fetcher,q,!/\p{Script=Arabic}/u.test(q));
+  if(!result.ok)return reply({provider:'brightdata',error:'Search request failed',providerStatus:result.status,diagnostic:result.diagnostic},[429,503,504].includes(result.status)?result.status:502);
+  const results=[];
+  for(const row of result.organic){
+   const source=validateWebSources([{url:row.link,title:typeof row.title==='string'?row.title.slice(0,100):''}])[0];
+   const snippet=typeof row.snippet==='string'?row.snippet.replace(/\s+/gu,' ').trim().slice(0,650):'';
+   if(!source||!snippet||results.some(x=>x.url===source.url))continue;
+   const u=new URL(source.url);
+   if(/^(?:www\.)?google\.[a-z.]+$/i.test(u.hostname)&&/^\/(?:goto|url)$/.test(u.pathname))continue;
+   results.push({...source,snippet,date:typeof row.date==='string'?row.date.slice(0,80):null});
+   if(results.length===5)break;
+  }
+  return reply({provider:'brightdata',query:q,groqTokens:0,results},results.length?200:502);
+ }catch{return reply({provider:'brightdata',error:'Diagnostic failed'},502)}
+}
+
 async function searchEconomical(env,fetcher,question,query,date,reply){
  const fail=(provider,status,diagnostic,code)=>reply({error:'Web search unavailable',stage:'web',provider,providerStatus:status||null,diagnostic},code||(status===429?429:502));
- if(!env.SERPER_API_KEY)return fail('serper',null,'missing_key',503);
- let provider='serper';
+ const useBrightData=env.SEARCH_PROVIDER_MODE==='brightdata-test';
+ let provider=useBrightData?'brightdata':'serper';
+ if(useBrightData?!brightDataConfigured(env):!env.SERPER_API_KEY)return fail(provider,null,'missing_key',503);
  try{
   const fresh=freshnessRequested(question,query),release=fresh&&releaseRequested(question,query),arabic=arabicRequested(question),domains=searchDomains(question,query),now=Date.parse(date);
   const english=!/\p{Script=Arabic}/u.test(query);
@@ -157,13 +203,19 @@ async function searchEconomical(env,fetcher,question,query,date,reply){
   const monthYear=Number.isFinite(now)?new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(now)):'';
   const scope=domains.length?' '+(domains.length===1?'site:'+domains[0]:'('+domains.map(d=>'site:'+d).join(' OR ')+')'):'';
   const searchQuery=(base.slice(0,Math.max(80,300-scope.length))+(fresh?' '+monthYear:'')+scope).trim().slice(0,400);
-  const r=await fetcher('https://google.serper.dev/search',{method:'POST',headers:{'X-API-KEY':env.SERPER_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({q:searchQuery,gl:english?'us':'tn',hl:english?'en':'ar',num:5}),signal:AbortSignal.timeout(15000)});
-  if(!r.ok)return fail(provider,r.status,'search_provider');
-  const result=await r.json();
-  if(typeof result?.searchParameters?.q==='string'&&result.searchParameters.q!==searchQuery)return fail(provider,null,'query_mismatch');
+  let result;
+  if(useBrightData){
+   result=await brightDataSearch(env,fetcher,searchQuery,english);
+   if(!result.ok)return fail(provider,result.status,result.diagnostic,[429,503,504].includes(result.status)?result.status:502);
+  }else{
+   const r=await fetcher('https://google.serper.dev/search',{method:'POST',headers:{'X-API-KEY':env.SERPER_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({q:searchQuery,gl:english?'us':'tn',hl:english?'en':'ar',num:5}),signal:AbortSignal.timeout(15000)});
+   if(!r.ok)return fail(provider,r.status,'search_provider');
+   result=await r.json();
+   if(typeof result?.searchParameters?.q==='string'&&result.searchParameters.q!==searchQuery)return fail(provider,null,'query_mismatch');
+  }
   const evidence=[],sources=[],candidates=[],seen=new Set();
   const clean=(v,n)=>typeof v==='string'?v.replace(/\s+/gu,' ').trim().slice(0,n):'';
-  for(const [i,row] of (Array.isArray(result.organic)?result.organic.slice(0,5):[]).entries()){
+  for(const [i,row] of (Array.isArray(result.organic)?result.organic.slice(0,useBrightData?10:5):[]).entries()){
    const excerpt=clean(row?.snippet,650);
    if(!excerpt||/^(client challenge|just a moment|access denied|verify you are human)$/i.test(row?.title||'')||/verify (?:that )?you are human|enable javascript and cookies/i.test(excerpt))continue;
    const source=validateWebSources([{url:row?.link,title:clean(row?.title,100)}])[0];if(!source)continue;
@@ -242,4 +294,4 @@ async function handleSemanticIntent(request,env,reply,fetcher=fetch,now=new Date
   return reply({error:'Unverified intent'},502);
  }catch{return reply({error:'Intent request failed'},502)}
 }
-export {handleSemanticIntent,validIntentInput,explicitSourceRequest,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback};
+export {handleSemanticIntent,validIntentInput,explicitSourceRequest,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback,brightDataConfigured,testBrightData};

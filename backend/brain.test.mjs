@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const strip=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8').replace(/^import .*;\n/gm,'').split('\nexport {')[0];
 const legacy=strip('./semantic-intent-worker.js');
 const brain=strip('./brain-worker.js').replace("const SYSTEM=","const BRAIN_SYSTEM=").replace("content:SYSTEM+","content:BRAIN_SYSTEM+");
-const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory}'].join('\n'))();
+const {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData}=new Function([strip('./semantic-intent.js'),strip('./ai-memory-rag.js'),legacy,brain,'return {handleBrain,handleBrainExplain,requestBrain,toolRequest,sourcesFrom,testQuotaMemory,testBrightData}'].join('\n'))();
 const env={GROQ_API_KEY:'TEST_ONLY',INTENT_ENABLED:'true',INTENT_LIMITER:{limit:async()=>({success:true})}};
 const reply=(body,status=200)=>({body,status});
 const input={question:'سوف أسألك على الصبر',history:[],local:null,timeZone:'Africa/Tunis'};
@@ -228,3 +228,31 @@ assert.deepEqual(diagnosticResult.body.steps.map(s=>s.trace.map(t=>[t.model,t.si
 const wrongDiagnostic=await testQuotaMemory(diagnosticEnv,reply,async()=>({ok:true,status:200,json:async()=>({choices:[{message:{content:'لا أعرف'}}]})}));
 assert.equal(wrongDiagnostic.status,502);assert.equal(wrongDiagnostic.body.steps[0].passed,false);
 console.log('PASS_8_1_QUOTA_MEMORY: simulated 429s, one request per fallback provider, same fictional memory and history, incorrect recall rejected.');
+
+const brightEnv={...economyEnv,BRIGHTDATA_API_KEY:'BRIGHT_TEST_ONLY',BRIGHTDATA_SERP_ZONE:'test_serp_zone'};
+const brightQuery='Python latest stable release site:python.org';
+let brightRawCalls=0;
+const brightRaw=await testBrightData(req({question:brightQuery}),brightEnv,reply,async(url,opts)=>{
+ brightRawCalls++;assert.equal(url,'https://api.brightdata.com/request');assert.equal(opts.headers.Authorization,'Bearer BRIGHT_TEST_ONLY');assert.equal(opts.redirect,'error');
+ const p=JSON.parse(opts.body),u=new URL(p.url);assert.equal(p.zone,'test_serp_zone');assert.equal(p.format,'raw');assert.equal(u.origin,'https://www.google.com');assert.equal(u.searchParams.get('brd_json'),'1');assert.equal(u.searchParams.get('q'),brightQuery);
+ return {ok:true,json:async()=>({input:{original_url:p.url},organic:rows.map(r=>({...r,description:r.snippet,snippet:undefined}))})};
+});
+assert.equal(brightRaw.status,200);assert.equal(brightRaw.body.groqTokens,0);assert.equal(brightRawCalls,1);assert.match(brightRaw.body.results[0].snippet,/3\.15\.3/);
+const brightMissing=await testBrightData(req({question:brightQuery}),economyEnv,reply,async()=>{throw Error('No key; no request')});assert.equal(brightMissing.status,503);
+const brightMismatch=await testBrightData(req({question:brightQuery}),brightEnv,reply,async()=>({ok:true,json:async()=>({input:{original_url:'https://www.google.com/search?q=wrong'},organic:rows})}));assert.equal(brightMismatch.status,502);
+const brightQuota=await testBrightData(req({question:brightQuery}),brightEnv,reply,async()=>({ok:false,status:429}));assert.equal(brightQuota.status,429);
+let brightBrainCalls=0,brightSearchCalls=0;
+const brightBrain=await handleBrain(req(reviewQuestion),{...brightEnv,SEARCH_PROVIDER_MODE:'brightdata-test'},reply,async(url,opts)=>{
+ const p=JSON.parse(opts.body);
+ if(url==='https://api.brightdata.com/request'){
+  brightSearchCalls++;return {ok:true,json:async()=>({input:{original_url:p.url},organic:rows.map(r=>({...r,description:r.snippet,snippet:undefined}))})};
+ }
+ assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');brightBrainCalls++;
+ if(p.tool_choice==='auto')return out(call('internet_search',brightQuery));
+ const payload=JSON.parse(p.messages[1].content);
+ assert.equal(payload.stableVersionCheck.highest,'3.15.3');assert.equal(payload.sources.length,2);
+ return out({content:JSON.stringify({status:'supported',claims:[correct],caveat:''})});
+},fixedReviewDate);
+assert.equal(brightBrain.status,200);assert.match(brightBrain.body.answer,/3\.15\.3/);assert.equal(brightBrainCalls,2);assert.equal(brightSearchCalls,1);
+const normalWithBright=await serperReview({mode:brightEnv});assert.equal(normalWithBright.res.status,200);assert.ok(normalWithBright.calls.some(c=>c.url==='https://google.serper.dev/search'));assert.ok(normalWithBright.calls.every(c=>c.url!=='https://api.brightdata.com/request'));
+console.log('PASS_8_2_BRIGHTDATA: parsed organic results, safe configuration, standalone and integrated tests, no switch from Serper without explicit diagnostic selection.');
