@@ -32,7 +32,7 @@ const micButton=document.getElementById('abq-mic');micButton.setAttribute('aria-
 const note=document.querySelector('.religious-notice'),dialog=document.createElement('dialog');dialog.className='abq-connection-dialog';
 const title=document.createElement('h3');title.textContent='إعدادات الاتصال';
 const close=document.createElement('button');close.type='button';close.className='abq-close';close.textContent='إغلاق';close.onclick=()=>dialog.close();dialog.append(close,title);
-if(note){const panels=[];let item=note.nextElementSibling;while(item&&item!==shell&&item.tagName!=='SCRIPT'){if(item.tagName==='DETAILS'||item.querySelector('#intent-connection-status'))panels.push(item);else break;item=item.nextElementSibling}dialog.append(note,...panels)}
+if(note){const panels=[];let item=note.nextElementSibling;while(item&&item!==shell&&item.tagName!=='SCRIPT'){if(item.tagName==='DETAILS'||item.id==='abq-public-privacy'||item.querySelector('#intent-connection-status'))panels.push(item);else break;item=item.nextElementSibling}dialog.append(note,...panels)}
 const voice=dock.querySelector('.voice-settings');if(voice)dialog.append(voice);
 const privacy=document.createElement('p');privacy.style.cssText='font-size:11px;line-height:1.5;color:var(--muted)';privacy.textContent='تُرسل الأسئلة وسياقها إلى خدمة الذكاء الاصطناعي. لا تدخل بيانات حساسة. المصادر الدينية للمراجعة العلمية.';dialog.append(privacy);
 document.body.append(dialog);
