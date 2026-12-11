@@ -31,7 +31,7 @@ try{
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
  await page.reload();await ready();await auth();await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
- await page.locator('#messages .assistant').last().locator('.reply-listen').click();
+ await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى الإجابة',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),'مرجان بنفسجي');
  await page.evaluate(()=>cancelSpeech());
  assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
