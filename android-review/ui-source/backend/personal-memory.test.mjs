@@ -113,3 +113,18 @@ const id2=local.load().notes.at(-1).id;local.edit(id2,'سجل عندك أنني 
 assert.throws(()=>local.add('سجل عندك'),/معلومة واضحة/);
 assert.equal(local.recall('ما عاصمة اليابان'),null);
 console.log('PASS_MANUAL_MEMORY_PREFIX: old notes preserved, direct save and edit normalized, duplicate prevention, original six facts, distinct fields and no invented age.');
+
+local.clear();
+for(const note of ['اسم أخي أحمد','أخي يسكن في قفصة','أخي يعمل مهندس','سيارتي من نوع رينو'])local.add(note);
+assert.match(local.recall('شنوة نوع كرهبتك اللي سجلتها عندك؟'),/رينو/);
+assert.equal(local.recall('شنوة نوع كرهبتك؟'),null);
+assert.match(local.recall('أين يعمل أخي؟'),/لم أجد/);
+assert.match(local.recall('وين يخدم خويا؟'),/لم أجد/);
+assert.match(local.recall('ما عمل أخي؟'),/مهندس/);
+local.add('أخي يعمل في شركة النور');
+assert.match(local.recall('أين يعمل أخي؟'),/شركة النور/);
+assert.doesNotMatch(local.recall('أين يعمل أخي؟'),/قفصة|أحمد|مهندس/);
+assert.match(local.recall('وين يخدم خويا؟'),/شركة النور/);
+assert.match(local.recall('وين يسكن خويا؟'),/قفصة/);
+assert.equal(local.recall('ما عاصمة اليابان؟'),null);
+console.log('PASS_RECORDED_CONTEXT: explicitly saved car, work location versus occupation and residence, unknown workplace, general question untouched.');

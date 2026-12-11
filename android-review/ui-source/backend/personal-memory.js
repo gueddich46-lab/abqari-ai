@@ -113,11 +113,19 @@ const abqNested=t=>/(?:^| )(?:ام|اب|اخت|اخ|ابن|ابنه|زوج|زو�
 const abqMissing='لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
 function abqLocalRecall(data,query,share=false){
  const practical=abqPracticalRecall(data,query);if(practical!==null)return practical;
- const q=abqRecallQuestion(query).replace(/^(?:ما|شنو|شنوه|شنوا) اسم (?:المدينه|البلد|المكان) (?:التي|اللي) (?:تعيش|يعيش|تسكن|يسكن) فيها? /u,'وين تسكن ');
+ const q=abqRecallQuestion(query)
+  // Only reinterpret second-person car wording when it explicitly refers to a saved note.
+  .replace(/^(?:شنو|شنوه|شنوا|ما|ماذا) (?:هو )?(?:نوع|ماركه) (?:كرهبتك|سيارتك|عربيتك) (?:اللي|التي) (?:سجلتها|حفظتها) (?:عندك|في ذاكرتك)$/u,'ما نوع سيارتي')
+  .replace(/^(?:ما|شنو|شنوه|شنوا) اسم (?:المدينه|البلد|المكان) (?:التي|اللي) (?:تعيش|يعيش|تسكن|يسكن) فيها? /u,'وين تسكن ');
  if(!q||/^(?:ابحث|ترجم|اكتب|انشئ|اشرح|قارن|كيف|لماذا|علاش|علاشا)(?: |$)/u.test(q))return null;
  const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش|اين|وين|فين|كم|قداش|قداه|شنيه|شنهي|شني|شنوا|تذكر)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
  if(!ask)return null;
- const roles=abqRoleHits(q),fields=abqFieldHits(q);
+ const roles=abqRoleHits(q);
+ // 'Where does my brother work?' is a work-location question, not a residence question.
+ const where=/^(?:اين|وين|فين)(?: |$)/u.test(q);
+ const requested=abqFieldHits(q);
+ const workPlace=where&&requested.includes('work');
+ const fields=workPlace?requested.filter(f=>f!=='home'):requested;
  const family=abqFamilyWords.filter(x=>!['عائله','عايله','اسره'].includes(x)).some(x=>abqHas(q,x));
  const explicit=/^(?:ماذا سجلت|ماذا حفظت|شنوه سجلت|شنو سجلت|ذكرني بما سجلت|هل تتذكر ما سجلت|ما الذي سجلته)(?: |$)/u.test(q);
  const self=/^(?:(?:ما|ماذا|شنو|شنوه|شنوا|هل تعرف|هل تتذكر|كم|قداش|قداه) (?:هو |هي )?(?:اسمي|عمري|عملي|مهنتي|وظيفتي|عنواني|هاتفي|دراستي|ميلادي|لوني(?: المفضل)?|(?:نوع|ماركه) (?:سيارتي|كرهبتي))|(?:اين|وين|فين) (?:اسكن|نسكن|اعيش|نعيش|اعمل|نخدم))$/u.test(q);
@@ -132,6 +140,7 @@ function abqLocalRecall(data,query,share=false){
   const t=abqNorm(abqFactText(n.text)),nr=abqRoleHits(t),nf=abqFieldHits(t);
   if(roles.length||self){
    if(abqNested(t)||nf.length!==1||nf[0]!==field)return false;
+   if(workPlace&&!/(?:^| )(?:تعمل|يعمل|اعمل|تخدم|يخدم|نخدم) (?:في|لدي|عند|ب) \S/u.test(t)&&!/(?:^| )(?:مكان العمل|مكان عملها|مكان عمله|مقر العمل|مقر عمله|مقر عملها)(?: |$)/u.test(t))return false;
    if(roles.length){
     if(nr.length!==1||nr[0]!==roles[0])return false;
     if(qualifier&&abqQualifier(t)!==qualifier)return false;
