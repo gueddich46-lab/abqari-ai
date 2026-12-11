@@ -36,6 +36,55 @@ function abqRankMemory(notes,query,limit=12){
  }).filter(n=>n.score>0).sort((a,b)=>b.score-a.score||b.i-a.i).slice(0,limit).map(n=>n.text);
 }
 
+
+// Conservative local recall: return saved text verbatim, never invent family facts.
+// Arabic and Tunisian relation synonyms remain distinct (sister is not wife, etc.).
+const abqRelations=[
+ {query:['اختي','شقيقتي','خويتي'],note:['اخت','الاخت','شقيقه']},
+ {query:['اخي','شقيقي','خويا','خوي'],note:['اخ','الاخ','شقيق']},
+ {query:['امي','والدتي','ماما','يمه','يمتي'],note:['ام','الام','والده']},
+ {query:['ابي','والدي','بابا','بويا'],note:['اب','الاب','والد']},
+ {query:['زوجتي','مرتي','قرينتي'],note:['زوجه','الزوجه']},
+ {query:['زوجي','راجلي'],note:['زوج','الزوج']},
+ {query:['ابني','ولدي','وليدي'],note:['ابن','الابن','ولد']},
+ {query:['ابنتي','بنتي'],note:['ابنه','الابنه','بنت']},
+ {query:['جدتي'],note:['جده','الجده']},
+ {query:['جدي'],note:['جد','الجد']},
+ {query:['عمي'],note:[]},
+ {query:['عمتي'],note:[]},
+ {query:['خالي'],note:[]},
+ {query:['خالتي'],note:[]},
+].map(r=>({query:r.query.map(abqNorm),note:r.note.map(abqNorm)}));
+const abqFamilyWords=['عائلتي','عايلتي','اسرتي','افراد عائلتي','افراد اسرتي','اهلي','عيلتي','عائله','عايله','اسره'].map(abqNorm);
+const abqHas=(s,term)=>(' '+s+' ').includes(' '+term+' ');
+function abqLocalRecall(data,query,share=false){
+ const q=abqNorm(query);
+ // Do not hijack general questions or web/search/translation commands.
+ if(!q||/^(?:ابحث|ترجم|اكتب|انشئ|اشرح|قارن|كيف|لماذا|علاش|علاشا)(?: |$)/u.test(q))return null;
+ const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
+ if(!ask)return null;
+ const roles=abqRelations.filter(r=>r.query.some(x=>abqHas(q,x)));
+ const family=abqFamilyWords.filter(x=>!['عائله','عايله','اسره'].includes(x)).some(x=>abqHas(q,x));
+ const explicit=/^(?:ماذا سجلت|ماذا حفظت|شنوه سجلت|شنو سجلت|ذكرني بما سجلت|هل تتذكر ما سجلت|ما الذي سجلته)(?: |$)/u.test(q);
+ if(!roles.length&&!family&&!explicit)return null;
+ if(!data.enabled)return 'استخدام الذاكرة الشخصية متوقف. يمكنك تفعيله من قائمة الذاكرة الشخصية.';
+ const qterms=abqTerms(q).filter(x=>!['سجلت','سجلته','حفظت','ذكرني','بما','الذي','ماذا','تتذكر'].includes(x));
+ const qualifier=['الكبرى','الصغرى','الكبيره','الصغيره','اكبر','اصغر','الكبير','الصغير'].map(abqNorm).find(x=>abqHas(q,x));
+ const matches=data.notes.filter(n=>{
+  const t=abqNorm(n.text);
+  const relation=roles.some(r=>r.query.some(x=>abqHas(t,x))||(n.category==='عائلة وأصدقاء'&&r.note.some(x=>t.startsWith(x+' ')||t.startsWith('اسم '+x+' '))));
+  if(roles.length)return relation&&(!qualifier||abqHas(t,qualifier));
+  if(family)return abqFamilyWords.some(x=>abqHas(t,x))||abqRelations.some(r=>r.query.some(x=>abqHas(t,x)));
+  return explicit&&qterms.length>0&&qterms.some(x=>abqTerms(t).includes(x));
+ });
+ if(!matches.length){
+  if(share)return null; // user opted in: existing semantic retrieval may help with uncommon formulations.
+  return 'لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
+ }
+ const shown=matches.slice(-12).reverse();
+ return (shown.length===1?'حسب ما سجلته في ذاكرتي الشخصية:':'وجدت هذه المعلومات في ذاكرتي الشخصية:')+'\n'+shown.map(n=>n.text).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
+}
+
 function abqMemoryCommand(text){
  const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر أنني|تذك[ّ]?ر أني|remember that)(?:\s*[:：،]\s*|\s+|$)(.*)$/iu);
  return m?m[1].trim():null;
@@ -54,7 +103,7 @@ function createAbqMemory(storage,expanded=false){
  function update(fn){const data=load();fn(data);if(!validAbqMemory(data,max))throw Error('معلومات غير صالحة للذاكرة.');storage.setItem(key,JSON.stringify(data));return data}
  function clean(text){text=String(text).trim();if(!text||text.length>ABQ_MEMORY_CHARS)throw Error('اكتب معلومة واضحة من 1 إلى 180 حرفًا.');return text}
  return {
-  load,max,context(query=''){const data=load();return data.enabled?(expanded?abqRankMemory(data.notes,query):data.notes.map(n=>n.text)):[]},
+  load,max,recall(query,share=false){return abqLocalRecall(load(),query,share)},context(query=''){const data=load();return data.enabled?(expanded?abqRankMemory(data.notes,query):data.notes.map(n=>n.text)):[]},
   canSearch(){const d=load();return expanded&&d.enabled&&d.notes.length>12},
   add(text,category){text=clean(text);return update(d=>{if(d.notes.some(n=>n.text===text))return;if(d.notes.length>=max)throw Error('الذاكرة ممتلئة. احذف معلومة قديمة أولًا.');d.notes.push({id:crypto.randomUUID(),text,...(expanded?{category:category||abqCategory(text)}:{})})})},
   edit(id,text,category){text=clean(text);return update(d=>{const n=d.notes.find(n=>n.id===id);if(n){n.text=text;if(expanded)n.category=category||abqCategory(text)}})},
@@ -69,7 +118,7 @@ function mountAbqariPersonalMemory(expanded=false){
  const panel=node('dialog');panel.className='abq-history-panel abq-personal-panel';panel.setAttribute('aria-label','الذاكرة الشخصية');
  const top=node('div');top.className='abq-history-head';const close=node('button','رجوع');close.type='button';top.append(node('strong','الذاكرة الشخصية'),close);
  const privacy=node('p','لا تُحفظ معلومات تلقائيًا. احفظ ما تريد أن يتذكره عبقري فقط. المعلومات محفوظة على هذا المتصفح، وعند تفعيل استخدامها تُرسل إلى محرك الذكاء الاصطناعي مع السؤال. لا تحفظ كلمات المرور أو البيانات الحساسة. حذف معلومة لا يحذف نصها من سجل المحادثات.');privacy.className='abq-history-note';
- if(expanded)privacy.textContent='الحفظ محلي حتى 1000 معلومة. تُرسل فقط النتائج المحدودة إلى المحرك عند تفعيل الذاكرة. لا تحفظ بيانات حساسة. نُسخت ذاكرة 6.9 مرة واحدة؛ حذف معلومة هنا لا يحذف النسخة السابقة أو المحادثات التي وردت فيها.';
+ if(expanded)privacy.textContent='الحفظ محلي حتى 1000 معلومة. استرجاع معلومات العائلة المعتادة محلي أولًا. إرسال الملاحظات إلى المحركات يتطلب أيضًا إذن المشاركة في إعدادات الاتصال. لا تحفظ بيانات حساسة. نُسخت ذاكرة 6.9 مرة واحدة؛ حذف معلومة هنا لا يحذف النسخة السابقة أو المحادثات التي وردت فيها.';
  const label=node('label'),toggle=node('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' استخدام الذاكرة في الإجابات'));
  const status=node('p');status.className='abq-history-status';status.setAttribute('role','status');
  const list=node('div');const add=node('button','＋ إضافة معلومة'),clear=node('button','مسح الذاكرة');add.type=clear.type='button';add.className='abq-history-new';
@@ -107,6 +156,7 @@ function mountAbqariPersonalMemory(expanded=false){
  add.onclick=()=>editor(null);clear.onclick=()=>confirmAction('مسح جميع المعلومات الشخصية؟',()=>memory.clear());
  toggle.onchange=()=>{const checked=toggle.checked;if(!run(()=>memory.enable(checked)))render()};
  return {
+  recall:(query,share=false)=>{try{return memory.recall(query,share)}catch(e){status.textContent=e.message;return 'تعذر قراءة الذاكرة الشخصية. لم تُمسح المعلومات.'}},
   context:query=>{try{return memory.context(query)}catch(e){status.textContent=e.message;return []}},
   canSearch:()=>{try{return memory.canSearch()}catch{return false}},
   command(text){const value=abqMemoryCommand(text);if(value===null)return null;if(!value)return 'ما المعلومة التي تريد حفظها؟ اكتب: سجل عندك ثم المعلومة.';

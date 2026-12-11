@@ -72,6 +72,22 @@ try{
  await page.locator('.abq-connection-open').click();
  await page.locator('.abq-connection-dialog #abq-share-notes').uncheck();
  await page.reload();await ready();assert.equal(await page.evaluate(()=>localStorage.getItem('abqari.share-personal-notes.v1')),'no');
+ // Local family recall, including after restart with sharing disabled and network offline.
+ await ask('سجل عندك اسم أختي سارة',/حفظت المعلومة/);
+ await ask('سجل عندك أخي اسمه أمين',/حفظت المعلومة/);
+ await page.reload();await ready();
+ const beforeLocal=requests.length;
+ await page.context().setOffline(true);
+ await ask('ما هو اسم اختي',/سارة/);
+ await ask('شنوة اسم شقيقتي؟',/سارة/);
+ await ask('شكون خويا',/أمين/);
+ await ask('ما اسم زوجتي',/لم أجد/);
+ assert.equal(requests.length,beforeLocal);
+ await page.context().setOffline(false);
+ await ask('كم حاصل جمع 7 و5؟',/12/);
+ assert.equal(requests.length,beforeLocal+1);
+ assert.ok(!JSON.stringify(requests.at(-1)).includes('سارة'));
+ assert.ok(!JSON.stringify(requests.at(-1)).includes('أمين'));
  assert.deepEqual(errors,[]);
  console.log('PASS_ANDROID_8_3: restored interface/settings, saved history, persistent personal memory, rendered math/table, answer controls, responsive layout, mocked protected brain.');
 }finally{await browser.close()}

@@ -26,3 +26,22 @@ assert.ok(expanded.context('معلومة').length<=12);assert.deepEqual(expanded
 expanded.enable(false);assert.equal(expanded.canSearch(),false);assert.deepEqual(expanded.context('قطتي'),[]);expanded.enable(true);
 expanded.clear();assert.equal(expanded.load().notes.length,0);assert.equal(data.get(ABQ_MEMORY_KEY),JSON.stringify(legacy));
 console.log('PASS_EXPANDED_STORAGE: 1000 notes, old memory copied once, capacity enforced, bounded ranking and opt-out, legacy data preserved.');
+
+// Existing v2 store, no migration or deletion. Fictional examples only.
+const local=createAbqMemory(storage,true);
+local.add('اسم أختي سارة');local.add('أخي اسمه أمين');local.add('أمي اسمها مريم');local.add('والدي اسمه علي');
+assert.match(local.recall('ما هو اسم اختي'),/سارة/);
+assert.match(local.recall('شنوة اسم شقيقتي؟'),/سارة/);
+assert.doesNotMatch(local.recall('ما اسم أختي'),/أمين|مريم/);
+assert.match(local.recall('شكون خويا'),/أمين/);
+assert.match(local.recall('ما اسم والدتي'),/مريم/);
+assert.match(local.recall('ما اسم أبي'),/علي/);
+assert.match(local.recall('ماذا تعرف عن عائلتي'),/سارة/);
+assert.match(local.recall('ما اسم زوجتي'),/لم أجد/);
+assert.equal(local.recall('ما اسم زوجتي',true),null);
+assert.equal(local.recall('ما اسم رئيس تونس'),null);
+assert.equal(local.recall('ابحث عن اسم أختي'),null);
+assert.equal(local.recall('كيف أساعد أختي'),null);
+const before=storage.getItem(ABQ_MEMORY_V2);local.recall('ما هو اسم اختي');assert.equal(storage.getItem(ABQ_MEMORY_V2),before);
+local.enable(false);assert.match(local.recall('ما اسم اختي'),/متوقف/);local.enable(true);
+console.log('PASS_LOCAL_RECALL: Arabic/Tunisian family synonyms, distinct relations, opt-out, no mutation and unrelated questions untouched.');
