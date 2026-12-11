@@ -3,6 +3,12 @@ const ABQ_MEMORY_KEY='abqari.personal-memory.v1',ABQ_MEMORY_MAX=12,ABQ_MEMORY_CH
 
 const ABQ_MEMORY_V2='abqari.personal-memory.v2',ABQ_MEMORY_CATEGORIES=['شخصية','هوايات وتفضيلات','عائلة وأصدقاء','عمل ومشاريع','دراسة ومعرفة','أهداف','متنوعة'];
 const abqNorm=t=>String(t).normalize('NFKC').replace(/[\p{M}\u0640]/gu,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// Interpret old and manually entered commands without rewriting the stored record.
+function abqFactText(text){
+ let value=String(text).trim();
+ for(let i=0;i<4;i++){const command=abqMemoryCommand(value);if(command===null)break;value=command;}
+ return value.replace(/^(?:أنني|أنّي|أني|أننيّ|انني|اني|أن|ان)\s+/u,'').trim();
+}
 const abqStop=new Set('انا انني اني ان هو هي في من علي عن ما ماذا شنو شنوه شنوة هل الذي التي اللي و او لي عندي عندك سجل احفظ تذكر تتذكر تعرف تعرفني نحب احب يحب the a is my i me what do you about'.split(' ').map(abqNorm));
 const abqTerms=t=>abqNorm(t).split(' ').filter(x=>x.length>1&&!abqStop.has(x)).map(x=>x.replace(/^(?:وال|بال|لل|ال)(?=.{3})/u,''));
 const abqConcepts=[
@@ -28,7 +34,7 @@ function abqRankMemory(notes,query,limit=12){
  const terms=[...new Set(abqTerms(query))],q=abqNorm(query);
  const groups=abqConcepts.filter(g=>g.some(x=>q.includes(x)));
  return notes.map((n,i)=>{
-  const t=abqNorm(n.text),words=abqTerms(n.text);
+  const t=abqNorm(abqFactText(n.text)),words=abqTerms(abqFactText(n.text));
   let score=terms.reduce((s,k)=>s+(words.includes(k)?5:k.length>=3&&words.some(w=>w.includes(k)||k.includes(w)&&w.length>=3)?2:0),0);
   for(const g of groups)if(g.some(x=>t.includes(x)))score+=2;
   if(n.category&&q.includes(abqNorm(n.category)))score+=2;
@@ -77,14 +83,14 @@ function abqPracticalRecall(data,query){
  if(!data.enabled)return 'استخدام الذاكرة الشخصية متوقف. يمكنك تفعيله من قائمة الذاكرة الشخصية.';
  const terms=prefix?[...new Set(abqTerms(prefix[1]))]:[];
  const matches=data.notes.filter(n=>{
-  const t=abqNorm(n.text);
+  const t=abqNorm(abqFactText(n.text));
   if(prefix)return terms.length>0&&terms.every(k=>abqTerms(t).includes(k));
   // Negative statements and bare unrelated notes must never be called likes.
   if(/(?:^| )(?:لا احب|ما نحبش|ما نحب|لا افضل|اكره|نكره|كنت احب|لم اعد احب|لا اهوى)(?: |$)/u.test(t))return false;
-  return /^(?:(?:انا|انني|اني|ان) )?(?:احب|نحب|اهوي|اعشق|افضل|نفضل|امارس|هوايتي|هواياتي|اهتماماتي|تفضيلاتي)(?: |$)/u.test(t)||n.category==='هوايات وتفضيلات';
+  return /^(?:(?:انا|انني|اني|ان) )?(?:احب|نحب|اهوي|اعشق|افضل|نفضل|امارس|هوايتي|هواياتي|اهتماماتي|تفضيلاتي)(?: |$)/u.test(t)||(n.category==='هوايات وتفضيلات'&&!/^(?:لوني|طعامي|اكلي|شرابي) (?:المفضل|المفضله)(?: |$)/u.test(t));
  });
  if(!matches.length)return 'لم أجد معلومة مطابقة في ذاكرتي الشخصية. يمكنك حفظ معلومة واضحة أو البحث عنها من قائمة الذاكرة.';
- return 'هذه معلومات محفوظة مرتبطة بطلبك، دون استنتاج جديد:\n'+matches.slice(-12).reverse().map(n=>n.text).join('\n')+(matches.length>12?'\nراجع الذاكرة الشخصية لبقية النتائج.':'');
+ return 'هذه معلومات محفوظة مرتبطة بطلبك، دون استنتاج جديد:\n'+matches.slice(-12).reverse().map(n=>abqFactText(n.text)).join('\n')+(matches.length>12?'\nراجع الذاكرة الشخصية لبقية النتائج.':'');
 }
 
 // Small conservative evidence gate. It does not claim general semantic understanding.
@@ -97,6 +103,7 @@ const abqRecallFields={
  study:['دراسه','دراستها','دراسته','دراستي','تدرس','يدرس','ادرس','تقرا','يقرا','نقرا'],
  phone:['هاتف','هاتفها','هاتفه','هاتفي','تليفون','تليفونها','تليفونه','تليفوني','نمره','نمرو'],
  color:['لون','لونها','لونه','لوني'],
+ vehicle:['سيارتي','كرهبتى','كربهتي','كرهبتي','عربيتي'],
  preference:['تحب','يحب','احب','نحب','تفضل','يفضل','افضل','هوايتها','هوايته','هوايتي']
 };
 const abqFieldHits=t=>Object.entries(abqRecallFields).filter(([k,words])=>words.some(w=>abqHas(t,w))).map(([k])=>k);
@@ -106,14 +113,14 @@ const abqNested=t=>/(?:^| )(?:ام|اب|اخت|اخ|ابن|ابنه|زوج|زو�
 const abqMissing='لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
 function abqLocalRecall(data,query,share=false){
  const practical=abqPracticalRecall(data,query);if(practical!==null)return practical;
- const q=abqRecallQuestion(query);
+ const q=abqRecallQuestion(query).replace(/^(?:ما|شنو|شنوه|شنوا) اسم (?:المدينه|البلد|المكان) (?:التي|اللي) (?:تعيش|يعيش|تسكن|يسكن) فيها? /u,'وين تسكن ');
  if(!q||/^(?:ابحث|ترجم|اكتب|انشئ|اشرح|قارن|كيف|لماذا|علاش|علاشا)(?: |$)/u.test(q))return null;
  const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش|اين|وين|فين|كم|قداش|قداه|شنيه|شنهي|شني|شنوا|تذكر)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
  if(!ask)return null;
  const roles=abqRoleHits(q),fields=abqFieldHits(q);
  const family=abqFamilyWords.filter(x=>!['عائله','عايله','اسره'].includes(x)).some(x=>abqHas(q,x));
  const explicit=/^(?:ماذا سجلت|ماذا حفظت|شنوه سجلت|شنو سجلت|ذكرني بما سجلت|هل تتذكر ما سجلت|ما الذي سجلته)(?: |$)/u.test(q);
- const self=/^(?:(?:ما|ماذا|شنو|شنوه|شنوا|هل تعرف|هل تتذكر|كم|قداش|قداه) (?:هو |هي )?(?:اسمي|عمري|عملي|مهنتي|وظيفتي|عنواني|هاتفي|دراستي|ميلادي)|(?:اين|وين|فين) (?:اسكن|نسكن|اعيش|نعيش|اعمل|نخدم))$/u.test(q);
+ const self=/^(?:(?:ما|ماذا|شنو|شنوه|شنوا|هل تعرف|هل تتذكر|كم|قداش|قداه) (?:هو |هي )?(?:اسمي|عمري|عملي|مهنتي|وظيفتي|عنواني|هاتفي|دراستي|ميلادي|لوني(?: المفضل)?|(?:نوع|ماركه) (?:سيارتي|كرهبتي))|(?:اين|وين|فين) (?:اسكن|نسكن|اعيش|نعيش|اعمل|نخدم))$/u.test(q);
  if(!roles.length&&!family&&!explicit&&!self)return null;
  if(!data.enabled)return 'استخدام الذاكرة الشخصية متوقف. يمكنك تفعيله من قائمة الذاكرة الشخصية.';
  const qualifier=abqQualifier(q);
@@ -122,7 +129,7 @@ function abqLocalRecall(data,query,share=false){
  const field=fields[0];
  const qterms=abqTerms(q).filter(x=>!['سجلت','سجلته','حفظت','ذكرني','بما','الذي','ماذا','تتذكر'].includes(x));
  const matches=data.notes.filter(n=>{
-  const t=abqNorm(n.text),nr=abqRoleHits(t),nf=abqFieldHits(t);
+  const t=abqNorm(abqFactText(n.text)),nr=abqRoleHits(t),nf=abqFieldHits(t);
   if(roles.length||self){
    if(abqNested(t)||nf.length!==1||nf[0]!==field)return false;
    if(roles.length){
@@ -143,7 +150,7 @@ function abqLocalRecall(data,query,share=false){
  if(!matches.length)return abqMissing;
  const shown=matches.slice(-12).reverse();
  const heading=(roles.length||self)&&shown.length>1?'وجدت أكثر من سجل مطابق؛ لا أستطيع الجزم بأيها الحالي. هذه النصوص المحفوظة:':shown.length===1?'حسب ما سجلته في ذاكرتي الشخصية:':'وجدت هذه المعلومات في ذاكرتي الشخصية:';
- return heading+'\n'+shown.map(n=>n.text).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
+ return heading+'\n'+shown.map(n=>abqFactText(n.text)).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
 }
 
 function abqMemoryCommand(text){
@@ -162,11 +169,11 @@ function createAbqMemory(storage,expanded=false){
   const data=JSON.parse(raw);if(!validAbqMemory(data,max))throw Error('تعذر قراءة الذاكرة. لم يتم استبدالها.');return data;
  }
  function update(fn){const data=load();fn(data);if(!validAbqMemory(data,max))throw Error('معلومات غير صالحة للذاكرة.');storage.setItem(key,JSON.stringify(data));return data}
- function clean(text){text=String(text).trim();if(!text||text.length>ABQ_MEMORY_CHARS)throw Error('اكتب معلومة واضحة من 1 إلى 180 حرفًا.');return text}
+ function clean(text){text=abqFactText(text);if(!text||text.length>ABQ_MEMORY_CHARS)throw Error('اكتب معلومة واضحة من 1 إلى 180 حرفًا.');return text}
  return {
   load,max,recall(query,share=false){return abqLocalRecall(load(),query,share)},context(query=''){const data=load();return data.enabled?(expanded?abqRankMemory(data.notes,query):data.notes.map(n=>n.text)):[]},
   canSearch(){const d=load();return expanded&&d.enabled&&d.notes.length>12},
-  add(text,category){text=clean(text);return update(d=>{if(d.notes.some(n=>n.text===text))return;if(d.notes.length>=max)throw Error('الذاكرة ممتلئة. احذف معلومة قديمة أولًا.');d.notes.push({id:crypto.randomUUID(),text,...(expanded?{category:category||abqCategory(text)}:{})})})},
+  add(text,category){text=clean(text);return update(d=>{if(d.notes.some(n=>abqFactText(n.text)===text))return;if(d.notes.length>=max)throw Error('الذاكرة ممتلئة. احذف معلومة قديمة أولًا.');d.notes.push({id:crypto.randomUUID(),text,...(expanded?{category:category||abqCategory(text)}:{})})})},
   edit(id,text,category){text=clean(text);return update(d=>{const n=d.notes.find(n=>n.id===id);if(n){n.text=text;if(expanded)n.category=category||abqCategory(text)}})},
   remove(id){return update(d=>{d.notes=d.notes.filter(n=>n.id!==id)})},
   clear(){return update(d=>{d.notes=[]})},
@@ -203,7 +210,7 @@ function mountAbqariPersonalMemory(expanded=false){
   list.replaceChildren();let data;try{data=memory.load()}catch(e){status.textContent=e.message||'تعذر قراءة الذاكرة.';toggle.disabled=add.disabled=clear.disabled=true;return}
   toggle.checked=data.enabled;
   const count=node('p',data.notes.length+' / '+memory.max+' معلومات');count.className='abq-history-note';list.append(count);
-  const q=abqNorm(search.value),matched=expanded?data.notes.filter(n=>(filter.value==='الكل'||(n.category||abqCategory(n.text))===filter.value)&&(!q||abqNorm(n.text).includes(q))):data.notes;
+  const q=abqNorm(search.value),matched=expanded?data.notes.filter(n=>(filter.value==='الكل'||(n.category||abqCategory(n.text))===filter.value)&&(!q||abqNorm(abqFactText(n.text)).includes(q))):data.notes;
   for(const n of matched.slice(0,expanded?shown:matched.length)){
    const row=node('div');row.className='abq-history-row';const value=node('span',n.text);value.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';const edit=node('button','تعديل'),del=node('button','حذف');edit.type=del.type='button';if(expanded){const tag=node('small',n.category||abqCategory(n.text));tag.style.cssText='display:block;color:#bcb3e4;font-size:10px';value.append(tag)}edit.onclick=()=>editor(n.id,n.text,n.category);del.onclick=()=>confirmAction('حذف هذه المعلومة؟',()=>memory.remove(n.id));row.append(value,edit,del);list.append(row);
   }

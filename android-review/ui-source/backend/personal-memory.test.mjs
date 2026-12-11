@@ -89,3 +89,27 @@ assert.equal(local.recall('ما هو اسم رئيس تونس'),null);
 assert.equal(local.recall('اشرح كيفية البرمجة'),null);
 assert.deepEqual(local.context('الفيزياء النووية'),[]);
 console.log('PASS_FIELD_GUARD: distinct fields, missing location, nested relation abstention, self facts, ambiguity and unrelated context.');
+
+ // Regression from manual entry: exact fictional examples shown in the review screenshot.
+local.clear();
+const raw=local.load();
+const legacyManual=['سجل عندك اسم أختي مريم','سجل عندك أختي تسكن في تونس','سجل عندك أخي اسمه أحمد','سجل عندك أنني أحب البرمجة والتصوير','سجل عندك أن لوني المفضل هو البنفسجي','سجل عندك أن سيارتي من نوع رينو'];
+raw.notes=legacyManual.map((text,i)=>({id:'manual'+i,text,category:i<3?'عائلة وأصدقاء':i===4?'هوايات وتفضيلات':'متنوعة'}));
+data.set(ABQ_MEMORY_V2,JSON.stringify(raw));
+const saved=data.get(ABQ_MEMORY_V2);
+for(const [q,expected,unwanted] of [
+ ['ماهو اسم اختي',/مريم/,/تونس|أحمد/],['شنوة اسم شقيقتي',/مريم/,/تونس|أحمد/],
+ ['شكون خويا',/أحمد/,/مريم|تونس/],['وين تسكن اختي',/تونس/,/مريم|أحمد/],
+ ['ما اسم المدينة التي تعيش فيها أختي',/تونس/,/مريم|أحمد/],
+ ['شنوة نحب',/البرمجة والتصوير/,/البنفسجي|مريم/],
+ ['ما هو لوني المفضل',/البنفسجي/,/رينو/],
+ ['شنوة نوع كرهبتي',/رينو/,/البنفسجي/],
+ ['كم عمر أخي',/لم أجد/,/أحمد/]
+]){const answer=local.recall(q);assert.match(answer,expected,q);assert.doesNotMatch(answer,unwanted,q);}
+assert.equal(data.get(ABQ_MEMORY_V2),saved,'read must not mutate old data');
+local.add('سجل عندك اسم أختي مريم');assert.equal(local.load().notes.length,6);
+local.add('سجّل عندك أنني أحب الرسم');assert.equal(local.load().notes.at(-1).text,'أحب الرسم');
+const id2=local.load().notes.at(-1).id;local.edit(id2,'سجل عندك أنني أحب القراءة');assert.equal(local.load().notes.at(-1).text,'أحب القراءة');
+assert.throws(()=>local.add('سجل عندك'),/معلومة واضحة/);
+assert.equal(local.recall('ما عاصمة اليابان'),null);
+console.log('PASS_MANUAL_MEMORY_PREFIX: old notes preserved, direct save and edit normalized, duplicate prevention, original six facts, distinct fields and no invented age.');
