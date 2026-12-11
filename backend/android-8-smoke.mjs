@@ -7,7 +7,7 @@ const endpoint='https://abqari-multi-80-test.gueddich46.workers.dev',key='TEST_O
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
- await page.addInitScript(()=>{window.__am6Calls=[];window.AbqariAM6={speak:(text,token)=>{window.__am6Calls.push({text,token});window.abqAm6State(token,'playing','')},stop:()=>{window.__am6Calls.push({stop:true})}}});
+ await page.addInitScript(()=>{window.__am6Calls=[];window.AbqariAM6={speak:(text,token)=>{window.__am6Calls.push({text,token});window.abqAm6State(token,'playing','')},stop:()=>{window.__am6Calls.push({stop:true})},startMic:token=>{window.__micToken=token;window.abqMicEvent(token,'start','')},stopMic:token=>window.abqMicEvent(token,'end','')}});
  const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
  const math='الكسر \\(\\frac{1}{2}\\)\n\n\\[\\sqrt{9}=3\\]\n\n| العنصر | الكمية | السعر |\n|---|---|---|\n| أ | 2 | 5 |\n| ب | 3 | 6 |';
  await page.route('**/*',async r=>{
@@ -27,6 +27,12 @@ try{
  async function auth(){await page.locator('.abq-connection-open').click();await page.locator('.abq-connection-dialog input[type=password]').fill(key);await page.locator('.abq-connection-dialog').getByRole('button',{name:'إغلاق',exact:true}).click()}
  async function ask(q,pattern){await page.locator('#prompt').fill(q);await page.locator('#form button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await page.locator('#messages .assistant').last().innerText(),pattern)}
  await page.goto(home);await ready();await auth();
+ await page.locator('#abq-mic').click();
+ assert.ok(await page.evaluate(()=>window.__micToken>0));
+ await page.evaluate(()=>{window.abqMicEvent(window.__micToken,'result','اختبار الإملاء الصوتي');window.abqMicEvent(window.__micToken,'end','')});
+ assert.equal(await page.locator('#prompt').inputValue(),'اختبار الإملاء الصوتي');
+ await page.locator('#prompt').fill('');
+
  await ask('كم حاصل جمع 7 و5؟',/12/);assert.equal(requests.length,1);
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
