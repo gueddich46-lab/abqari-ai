@@ -14,9 +14,9 @@ try{
   const req=r.request(),url=req.url();
   if(url===home)return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
   if(url===endpoint+'/brain'){
-   const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
+   const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type,x-abqari-device','access-control-allow-methods':'POST,OPTIONS'};
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
-   const data=req.postDataJSON();requests.push(data);assert.equal(req.headers().authorization,undefined);
+   const data=req.postDataJSON();requests.push(data);assert.equal(req.headers().authorization,undefined);assert.match(req.headers()['x-abqari-device'],/^[0-9a-f-]{36}$/);if(requests.length===1)globalThis.deviceId=req.headers()['x-abqari-device'];else assert.equal(req.headers()['x-abqari-device'],globalThis.deviceId);
    const answer=data.question==='اختبار عرض الرياضيات والجدول'?math:data.question==='ما اسم دفتري؟'&&data.memory?.includes('دفتر مرجان بنفسجي')?'مرجان بنفسجي':data.question==='هل تعرف اسم دفتري؟'?'لا أعرف':'12';
    return r.fulfill({headers,contentType:'application/json',body:JSON.stringify({route:'general',query:'',answer})});
   }

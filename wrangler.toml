@@ -8,7 +8,10 @@ INTENT_ENABLED = "true"
 INTENT_MODEL = "openai/gpt-oss-120b"
 SEARCH_MODE = "serper"
 MULTI_ENGINE_ENABLED = "true"
-PUBLIC_APP_ENABLED = "true"
+PUBLIC_APP_ENABLED = "false"
+SERPAPI_ENABLED = "true"
+SEARCH_COOLDOWN_ENABLED = "true"
+BRIGHTDATA_ENABLED = "false"
 
 [ai]
 binding = "AI"

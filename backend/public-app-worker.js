@@ -1,23 +1,28 @@
 // Anonymous public trial. No client credential or personal profile is required.
 // Origin is not authentication: quotas are enforced independently on the server.
 const APP_ORIGIN='https://appassets.androidplatform.net';
-const LIMIT=100;
-const HEADERS={'Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin'};
+const LIMIT=100, DEVICE_LIMIT=20;
+const validId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+const HEADERS={'Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Abqari-Device','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin'};
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:HEADERS});
 const routes=new Set(['/public/brain','/public/brain-explain','/public/memory-rag']);
 export class PublicBudget {
  constructor(ctx){this.storage=ctx.storage}
  async fetch(request){
   if(request.method!=='POST'||new URL(request.url).pathname!=='/reserve')return new Response(null,{status:404});
+  const id=request.headers.get('X-Abqari-Device');if(!validId(id))return new Response(null,{status:400});
   const day=Math.floor((Date.now()+3600000)/86400000);
   const ok=await this.storage.transaction(async tx=>{
    const old=await tx.get('daily');
    if(old&&(!Number.isSafeInteger(old.day)||!Number.isSafeInteger(old.count)||old.count<0||old.day>day))throw Error('Budget unavailable');
    const count=old?.day===day?old.count:0;
-   if(count>=LIMIT)return false;
-   await tx.put('daily',{day,count:count+1});return true;
+   const devices=old?.day===day?(old.devices||{}):{};
+   const used=devices[id]||0;
+   if(used>=DEVICE_LIMIT)return 'device';
+   if(count>=LIMIT)return 'global';
+   await tx.put('daily',{day,count:count+1,devices:{...devices,[id]:used+1}});return 'ok';
   });
-  return new Response(null,{status:ok?204:429});
+  return new Response(null,{status:ok==='ok'?204:429,headers:{'X-Quota-Scope':ok}});
  }
 }
 async function readBounded(request){
@@ -43,9 +48,10 @@ export async function handlePublic(request,env,handlers){
   const raw=await readBounded(request);if(raw===null)return reply({error:'Request too large'},413);
   let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400);
+  const id=request.headers.get('X-Abqari-Device');if(!validId(id))return reply({error:'يلزم تحديث عبقري إلى الإصدار 8.6.'},400);
   const stub=env.PUBLIC_BUDGET.get(env.PUBLIC_BUDGET.idFromName('abqari-public-global-v1'));
-  const quota=await stub.fetch('https://budget.internal/reserve',{method:'POST'});
-  if(quota.status===429)return reply({error:'انتهت الحصة العامة اليومية. حاول غدًا.'},429);
+  const quota=await stub.fetch('https://budget.internal/reserve',{method:'POST',headers:{'X-Abqari-Device':id}});
+  if(quota.status===429)return reply({error:quota.headers.get('X-Quota-Scope')==='device'?'بلغت حصتك اليومية (20 طلبًا). حاول غدًا.':'انتهت الحصة العامة اليومية. حاول غدًا.'},429);
   if(quota.status!==204)return reply({error:'Service unavailable'},503);
   // Only pass bounded JSON to the existing validated handlers. No request bodies are logged or saved here.
   const safeRequest=new Request(request.url,{method:'POST',headers:{'Content-Type':'application/json'},body:raw});
