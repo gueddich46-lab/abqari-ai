@@ -12,6 +12,7 @@ on:
       - 'backend/public-app-worker.test.mjs'
       - 'backend/intent-preview-entry.js'
       - 'wrangler.toml'
+      - 'store-launcher.svg'
       - 'android-review/**'
   workflow_dispatch:
 permissions:
