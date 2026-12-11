@@ -1,7 +1,7 @@
-name: Build private Abqari 8.6.3 public Android APK
+name: Build private Abqari 8.6.4 public Android APK
 on:
   push:
-    branches: [abqari-8-6-3-practical-memory-review]
+    branches: [abqari-8-6-4-memory-accuracy-review]
     paths:
       - '.github/workflows/android-8-review.yml'
       - 'backend/build-android-8-review.py'
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   private-apk:
-    if: github.ref == 'refs/heads/abqari-8-6-3-practical-memory-review'
+    if: github.ref == 'refs/heads/abqari-8-6-4-memory-accuracy-review'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +41,8 @@ jobs:
         run: |
           node backend/public-app-worker.test.mjs
           node backend/search-quota-review.test.mjs
+      - name: Test exact local memory evidence
+        run: node android-review/ui-source/backend/personal-memory.test.mjs
       - name: Build restored 7.1 interface and pinned local knowledge
         run: python3 backend/build-android-8-review.py
       - name: Add AM6 local bridge
@@ -68,15 +70,15 @@ jobs:
           cd android-review
           gradle --no-daemon assembleDebug
           mkdir -p ../apk-review
-          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.6.3-PUBLIC-CANDIDATE.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.6.4-PUBLIC-CANDIDATE.apk
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
-          "$APKSIGNER" verify --verbose --print-certs ../apk-review/ABQARI-AI-8.6.3-PUBLIC-CANDIDATE.apk
+          "$APKSIGNER" verify --verbose --print-certs ../apk-review/ABQARI-AI-8.6.4-PUBLIC-CANDIDATE.apk
           cd ../apk-review
-          sha256sum ABQARI-AI-8.6.3-PUBLIC-CANDIDATE.apk > SHA256.txt
+          sha256sum ABQARI-AI-8.6.4-PUBLIC-CANDIDATE.apk > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ABQARI-AI-8.6.3-PUBLIC-CANDIDATE
+          name: ABQARI-AI-8.6.4-PUBLIC-CANDIDATE
           path: apk-review/
           if-no-files-found: error
           retention-days: 30

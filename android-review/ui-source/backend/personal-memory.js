@@ -24,7 +24,7 @@ function abqCategory(text){
  return hits(4)?'عائلة وأصدقاء':hits(3)||hits(2)?'عمل ومشاريع':hits(5)?'دراسة ومعرفة':hits(6)?'أهداف':hits(0)||hits(9)||hits(10)?'هوايات وتفضيلات':hits(1)||hits(7)||hits(8)?'شخصية':'متنوعة';
 }
 function abqRankMemory(notes,query,limit=12){
- if(notes.length<=limit)return notes.map(n=>n.text);
+ if(!abqNorm(query))return [];
  const terms=[...new Set(abqTerms(query))],q=abqNorm(query);
  const groups=abqConcepts.filter(g=>g.some(x=>q.includes(x)));
  return notes.map((n,i)=>{
@@ -54,6 +54,8 @@ const abqRelations=[
  {query:['عمتي'],note:[]},
  {query:['خالي'],note:[]},
  {query:['خالتي'],note:[]},
+ {query:['صديقي','صاحبي','رفيقي'],note:[]},
+ {query:['صديقتي','صاحبتي'],note:[]},
 ].map(r=>({query:r.query.map(abqNorm),note:r.note.map(abqNorm)}));
 const abqFamilyWords=['عائلتي','عايلتي','اسرتي','افراد عائلتي','افراد اسرتي','اهلي','عيلتي','عائله','عايله','اسره'].map(abqNorm);
 const abqHas=(s,term)=>(' '+s+' ').includes(' '+term+' ');
@@ -85,33 +87,63 @@ function abqPracticalRecall(data,query){
  return 'هذه معلومات محفوظة مرتبطة بطلبك، دون استنتاج جديد:\n'+matches.slice(-12).reverse().map(n=>n.text).join('\n')+(matches.length>12?'\nراجع الذاكرة الشخصية لبقية النتائج.':'');
 }
 
+// Small conservative evidence gate. It does not claim general semantic understanding.
+const abqRecallFields={
+ name:['اسم','اسمها','اسمه','اسمو','اسمي','شاسمها','شاسمه','شاسمو','شسم','شكون','من هو','من هي'],
+ home:['اين','وين','فين','تسكن','يسكن','اسكن','نسكن','تعيش','يعيش','اعيش','نعيش','ساكن','ساكنه','سكن','عنوان','عنوانها','عنوانه','عنواني','مكان السكن','مقيم','مقيمه'],
+ work:['عمل','عملها','عمله','عملي','وظيفه','وظيفتها','وظيفته','وظيفتي','مهنه','مهنتها','مهنته','مهنتي','تعمل','يعمل','اعمل','تخدم','يخدم','نخدم','خدمتها','خدمته'],
+ age:['عمر','عمرها','عمره','عمري','سنها','سنه','سني'],
+ birth:['ولدت','ولد','ميلاد','ميلادها','ميلاده','ميلادي'],
+ study:['دراسه','دراستها','دراسته','دراستي','تدرس','يدرس','ادرس','تقرا','يقرا','نقرا'],
+ phone:['هاتف','هاتفها','هاتفه','هاتفي','تليفون','تليفونها','تليفونه','تليفوني','نمره','نمرو'],
+ color:['لون','لونها','لونه','لوني'],
+ preference:['تحب','يحب','احب','نحب','تفضل','يفضل','افضل','هوايتها','هوايته','هوايتي']
+};
+const abqFieldHits=t=>Object.entries(abqRecallFields).filter(([k,words])=>words.some(w=>abqHas(t,w))).map(([k])=>k);
+const abqRoleHits=t=>abqRelations.filter(r=>r.query.some(x=>abqHas(t,x)));
+const abqQualifier=t=>['الكبرى','الصغرى','الكبيره','الصغيره','اكبر','اصغر','الكبير','الصغير'].map(abqNorm).find(x=>abqHas(t,x));
+const abqNested=t=>/(?:^| )(?:ام|اب|اخت|اخ|ابن|ابنه|زوج|زوجه|والده|والد|مدير|مديره|صديق|صديقه|جار|جاره|طبيب|طبيبه|معلم|معلمه|استاذ|استاذه)(?: |$)/u.test(t);
+const abqMissing='لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
 function abqLocalRecall(data,query,share=false){
  const practical=abqPracticalRecall(data,query);if(practical!==null)return practical;
  const q=abqRecallQuestion(query);
- // Do not hijack general questions or web/search/translation commands.
  if(!q||/^(?:ابحث|ترجم|اكتب|انشئ|اشرح|قارن|كيف|لماذا|علاش|علاشا)(?: |$)/u.test(q))return null;
  const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش|اين|وين|فين|كم|قداش|قداه|شنيه|شنهي|شني|شنوا|تذكر)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
  if(!ask)return null;
- const roles=abqRelations.filter(r=>r.query.some(x=>abqHas(q,x)));
+ const roles=abqRoleHits(q),fields=abqFieldHits(q);
  const family=abqFamilyWords.filter(x=>!['عائله','عايله','اسره'].includes(x)).some(x=>abqHas(q,x));
  const explicit=/^(?:ماذا سجلت|ماذا حفظت|شنوه سجلت|شنو سجلت|ذكرني بما سجلت|هل تتذكر ما سجلت|ما الذي سجلته)(?: |$)/u.test(q);
- if(!roles.length&&!family&&!explicit)return null;
+ const self=/^(?:(?:ما|ماذا|شنو|شنوه|شنوا|هل تعرف|هل تتذكر|كم|قداش|قداه) (?:هو |هي )?(?:اسمي|عمري|عملي|مهنتي|وظيفتي|عنواني|هاتفي|دراستي|ميلادي)|(?:اين|وين|فين) (?:اسكن|نسكن|اعيش|نعيش|اعمل|نخدم))$/u.test(q);
+ if(!roles.length&&!family&&!explicit&&!self)return null;
  if(!data.enabled)return 'استخدام الذاكرة الشخصية متوقف. يمكنك تفعيله من قائمة الذاكرة الشخصية.';
+ const qualifier=abqQualifier(q);
+ if(roles.length>1||((roles.length||self)&&abqNested(q))||fields.length>1)return 'لم أتمكن من تحديد الشخص أو المعلومة المطلوبة بدقة. اسأل عن معلومة واحدة أو ابحث في ذاكرتك عن الموضوع.';
+ if((roles.length||self)&&fields.length!==1)return abqMissing;
+ const field=fields[0];
  const qterms=abqTerms(q).filter(x=>!['سجلت','سجلته','حفظت','ذكرني','بما','الذي','ماذا','تتذكر'].includes(x));
- const qualifier=['الكبرى','الصغرى','الكبيره','الصغيره','اكبر','اصغر','الكبير','الصغير'].map(abqNorm).find(x=>abqHas(q,x));
  const matches=data.notes.filter(n=>{
-  const t=abqNorm(n.text);
-  const relation=roles.some(r=>r.query.some(x=>abqHas(t,x))||(n.category==='عائلة وأصدقاء'&&r.note.some(x=>t.startsWith(x+' ')||t.startsWith('اسم '+x+' '))));
-  if(roles.length)return relation&&(!qualifier||abqHas(t,qualifier));
-  if(family)return abqFamilyWords.some(x=>abqHas(t,x))||abqRelations.some(r=>r.query.some(x=>abqHas(t,x)));
-  return explicit&&qterms.length>0&&qterms.some(x=>abqTerms(t).includes(x));
+  const t=abqNorm(n.text),nr=abqRoleHits(t),nf=abqFieldHits(t);
+  if(roles.length||self){
+   if(abqNested(t)||nf.length!==1||nf[0]!==field)return false;
+   if(roles.length){
+    if(nr.length!==1||nr[0]!==roles[0])return false;
+    if(qualifier&&abqQualifier(t)!==qualifier)return false;
+    // Avoid notes merely mentioning a relative: require the role and field next to one another.
+    const names=roles[0].query;
+    const keys=abqRecallFields[field].filter(x=>!['اين','وين','فين','شكون','من هو','من هي'].includes(x));
+    const qf=abqQualifier(t);
+    return names.some(role=>keys.some(key=>[role+' '+key,key+' '+role,...(qf?[role+' '+qf+' '+key,key+' '+role+' '+qf]:[])].some(prefix=>t===prefix||t.startsWith(prefix+' '))));
+   }
+   if(nr.length)return false;
+   return abqRecallFields[field].filter(x=>/ي$/.test(x)||['اسكن','نسكن','اعيش','نعيش','اعمل','نخدم','ادرس','نقرا'].includes(x)).some(key=>t.startsWith(key+' ')||t.startsWith('انا '+key+' '));
+  }
+  if(family)return nr.length>0||abqFamilyWords.some(x=>abqHas(t,x));
+  return explicit&&qterms.length>0&&qterms.every(x=>abqTerms(t).includes(x));
  });
- if(!matches.length){
-  if(share)return null; // user opted in: existing semantic retrieval may help with uncommon formulations.
-  return 'لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
- }
+ if(!matches.length)return abqMissing;
  const shown=matches.slice(-12).reverse();
- return (shown.length===1?'حسب ما سجلته في ذاكرتي الشخصية:':'وجدت هذه المعلومات في ذاكرتي الشخصية:')+'\n'+shown.map(n=>n.text).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
+ const heading=(roles.length||self)&&shown.length>1?'وجدت أكثر من سجل مطابق؛ لا أستطيع الجزم بأيها الحالي. هذه النصوص المحفوظة:':shown.length===1?'حسب ما سجلته في ذاكرتي الشخصية:':'وجدت هذه المعلومات في ذاكرتي الشخصية:';
+ return heading+'\n'+shown.map(n=>n.text).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
 }
 
 function abqMemoryCommand(text){

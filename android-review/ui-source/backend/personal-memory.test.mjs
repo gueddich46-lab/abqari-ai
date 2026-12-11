@@ -38,7 +38,7 @@ assert.match(local.recall('ما اسم والدتي'),/مريم/);
 assert.match(local.recall('ما اسم أبي'),/علي/);
 assert.match(local.recall('ماذا تعرف عن عائلتي'),/سارة/);
 assert.match(local.recall('ما اسم زوجتي'),/لم أجد/);
-assert.equal(local.recall('ما اسم زوجتي',true),null);
+assert.match(local.recall('ما اسم زوجتي',true),/لم أجد/);
 assert.equal(local.recall('ما اسم رئيس تونس'),null);
 assert.equal(local.recall('ابحث عن اسم أختي'),null);
 assert.equal(local.recall('كيف أساعد أختي'),null);
@@ -47,7 +47,7 @@ local.enable(false);assert.match(local.recall('ما اسم اختي'),/متوق�
 console.log('PASS_LOCAL_RECALL: Arabic/Tunisian family synonyms, distinct relations, opt-out, no mutation and unrelated questions untouched.');
 
 // Regression: the user's observed missing-space spelling must work offline.
-for(const q of ['ماهو اسم اختي','ماهو اسم أختي؟','ماهي اسم اختي','مااسم اختي','ما اسم اختي','ما هو اسم اختي','هلتعرف اسم اختي','هلتتذكر اسم اختي','شنوا اسم اختي','وين تسكن اختي','أين تعيش أختي','شكون اختي']){
+for(const q of ['ماهو اسم اختي','ماهو اسم أختي؟','ماهي اسم اختي','مااسم اختي','ما اسم اختي','ما هو اسم اختي','هلتعرف اسم اختي','هلتتذكر اسم اختي','شنوا اسم اختي','شكون اختي']){
  assert.match(local.recall(q),/سارة/,q);
  assert.doesNotMatch(local.recall(q),/أمين|مريم/,q);
 }
@@ -72,3 +72,20 @@ assert.match(local.recall('فتش في ذاكرتك على شيء غير محف�
 assert.equal(local.recall('اشرح البرمجة'),null);
 local.enable(false);assert.match(local.recall('أنا ماذا أحب'),/متوقف/);local.enable(true);
 console.log('PASS_PRACTICAL_RECALL: explicit topic lookup, broad preferences, negatives excluded, local opt-out and unrelated questions.');
+
+local.clear();
+for(const note of ['اسم أختي سارة','أختي تسكن في صفاقس','أختي تعمل في مدرسة','اسم أخي أمين','أمي اسمها مريم','أم صديقي اسمها نادية','اسمي مثال','عمري 40','نسكن في تونس'])local.add(note);
+for(const q of ['وين تسكن اختي','أين تعيش أختي']){
+ assert.match(local.recall(q),/صفاقس/,q);assert.doesNotMatch(local.recall(q),/سارة|مدرسة|أمين/,q);
+}
+assert.match(local.recall('ما اسم اختي'),/سارة/);assert.doesNotMatch(local.recall('ما اسم اختي'),/صفاقس|مدرسة/);
+assert.match(local.recall('وين تسكن امي'),/لم أجد/);assert.doesNotMatch(local.recall('وين تسكن امي'),/مريم/);
+assert.match(local.recall('ما عمل أختي'),/مدرسة/);assert.doesNotMatch(local.recall('ما عمل أختي'),/سارة|صفاقس/);
+assert.match(local.recall('ما اسم أم صديقي'),/لم أتمكن/);assert.doesNotMatch(local.recall('ما اسم أم صديقي'),/نادية|مريم/);
+assert.match(local.recall('ما اسم مدير أخي'),/لم أتمكن/);
+assert.match(local.recall('ما اسمي'),/مثال/);assert.match(local.recall('كم عمري'),/40/);assert.match(local.recall('وين نسكن'),/تونس/);
+local.add('اسم أختي ليلى');assert.match(local.recall('ما اسم اختي'),/لا أستطيع الجزم/);
+assert.equal(local.recall('ما هو اسم رئيس تونس'),null);
+assert.equal(local.recall('اشرح كيفية البرمجة'),null);
+assert.deepEqual(local.context('الفيزياء النووية'),[]);
+console.log('PASS_FIELD_GUARD: distinct fields, missing location, nested relation abstention, self facts, ambiguity and unrelated context.');
