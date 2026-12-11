@@ -22,3 +22,16 @@ function attachReadButton(target,text){
  b.addEventListener('click',()=>{if(!busy&&!listening)speakReply(text)});
  target.append(b);
 }
+
+// AM6's own Arabic frontend needs the original sentence punctuation and line boundaries.
+// Remove presentation-only markup, but never remove Arabic punctuation or diacritics.
+function cleanAm6SpeechText(value){
+ return String(value??'')
+  .replace(/!\[([^\]]*)\]\([^\n)]*\)/g,' ')
+  .replace(/\[([^\]]+)\]\([^\n)]*\)/g,'$1')
+  .replace(/https?:\/\/[^\s]+/gi,' ')
+  .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0E\uFE0F\u200D\u20E3]/gu,' ')
+  .replace(/^[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)/gm,'')
+  .replace(/[*#\x60_~|•▪◆◦✓✔✗✘★☆→←►]+/g,' ')
+  .trim();
+}

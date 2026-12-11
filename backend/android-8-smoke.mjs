@@ -39,6 +39,12 @@ try{
  await page.reload();await ready();await auth();await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
  await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى الإجابة',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),'مرجان بنفسجي');
+ const sample='ذهب محمد إلى المكتبة صباح اليوم، واشترى كتاباً جديداً عن الذكاء الاصطناعي، ثم عاد إلى منزله سعيداً.';
+ await page.evaluate(text=>speakReply(text),sample);
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),sample);
+ const multi='كيف حالك؟\nدرجة الحرارة 23.5 درجة.';
+ await page.evaluate(text=>speakReply(text),multi);
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),multi);
  await page.evaluate(()=>cancelSpeech());
  assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
  await ask('اختبار عرض الرياضيات والجدول',/الكمية/);

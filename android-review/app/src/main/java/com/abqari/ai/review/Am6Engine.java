@@ -105,17 +105,28 @@ public final class Am6Engine {
   worker.execute(()->{
    try{
     if(!active(id))return;init();if(!active(id))return;
-    // Split long answers into bounded batches; retain the exact tested frontend and voice index.
-    List<String> batches=new ArrayList<>();StringBuilder chunk=new StringBuilder();
-    for(String word:text.trim().split("\\s+")){
-     if(chunk.length()>0&&chunk.length()+word.length()+1>480){batches.add(chunk.toString());chunk.setLength(0);}
-     if(chunk.length()>0)chunk.append(' ');chunk.append(word);
+    // Match standalone AM6 0.2 exactly for its supported 600-character input.
+    // For longer answers split only at original sentence/whitespace boundaries.
+    List<String> batches=new ArrayList<>();
+    String remaining=text.trim();
+    while(remaining.length()>600){
+     int cut=600;
+     if(Character.isHighSurrogate(remaining.charAt(cut-1)))cut--;
+     int boundary=-1;
+     for(int i=cut-1;i>=Math.min(200,cut-1);i--){
+      char c=remaining.charAt(i);
+      if(c=='\n'||".!?؟،؛…".indexOf(c)>=0){boundary=i+1;break;}
+     }
+     if(boundary<0)for(int i=cut-1;i>=0;i--)if(Character.isWhitespace(remaining.charAt(i))){boundary=i+1;break;}
+     if(boundary<1)boundary=cut;
+     batches.add(remaining.substring(0,boundary));
+     remaining=remaining.substring(boundary);
     }
-    if(chunk.length()>0)batches.add(chunk.toString());
+    if(!remaining.trim().isEmpty())batches.add(remaining);
     boolean read=false;
     for(String batch:batches){
      if(!active(id))return;
-     if(!batch.matches("(?s).*[\\u0621-\\u063a\\u0641-\\u064a].*"))continue;
+     if(!batch.matches("(?s).*[\\u0621-\\u063a\\u0641-\\u064a\\p{Nd}].*"))continue;
      JSONArray pieces=new JSONArray(frontend.callAttr("prepare",batch,this,maxTokens).toString());
      List<float[]> chunks=new ArrayList<>();int samples=0;float peak=0;
      for(int i=0;i<pieces.length();i++){
