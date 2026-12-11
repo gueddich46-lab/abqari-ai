@@ -1,0 +1,30 @@
+name: Publish approved Abqari 8.6.6 MEMORY APK
+on:
+  push:
+    branches: [abqari-8-6-6-store-publish]
+    paths: ['.github/workflows/publish-abqari-8-6-6.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify and publish the exact approved artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: gueddich46-lab/abqari-ai
+        run: |
+          set -euo pipefail
+          gh api repos/gueddich46-lab/abqari-ai/actions/artifacts/16567587685/zip > approved.zip
+          echo '4ef6ac7091db45b2de8bde95f3d4f2919c82a4cfc8447113bac97ef4c078b44d  approved.zip' | sha256sum -c -
+          unzip -l approved.zip
+          unzip -p approved.zip ABQARI-AI-8.6.6-PUBLIC-CANDIDATE.apk > ABQARI-AI-8.6.6-MEMORY.apk
+          test -s ABQARI-AI-8.6.6-MEMORY.apk
+          sha256sum ABQARI-AI-8.6.6-MEMORY.apk
+          gh release create abqari-v8.6.6-memory ABQARI-AI-8.6.6-MEMORY.apk --target ed1a85ae805a9a0563217136294f116c4b4749dd --title 'Abqari AI 8.6.6 MEMORY' --notes 'User-approved APK from build 48870077213, artifact 16567587685. Improved local personal memory retrieval, Arabic and Tunisian phrasing, saved record prefix normalization, conservative evidence matching and missing-fact handling. Memory retrieval is not a general semantic model and may miss unfamiliar formulations. AM6, UI and online gateway unchanged. Personal notes are local by default; remote sharing requires opt-in. Debug-signed APK; do not uninstall an existing version to resolve a signature conflict, as local data may be lost.'
+          gh release view abqari-v8.6.6-memory --json tagName,url,assets
+          gh release download abqari-v8.6.6-memory --pattern ABQARI-AI-8.6.6-MEMORY.apk --dir verified
+          cmp ABQARI-AI-8.6.6-MEMORY.apk verified/ABQARI-AI-8.6.6-MEMORY.apk
+          echo 'PASS: published APK bytes identical to approved artifact'
