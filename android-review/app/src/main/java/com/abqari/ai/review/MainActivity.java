@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
  private static final String HOME="https://appassets.androidplatform.net/assets/abqari-7-1-display-review.html";
  private WebView web;
  private Am6Engine am6;
+ private TokenVault tokenVault;
  private SpeechRecognizer recognizer;
  private int micToken=0;
  private int pendingPermission=0;
@@ -88,11 +89,15 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void stop(){runOnUiThread(()->{if(am6!=null)am6.stop();});}
   @JavascriptInterface public void startMic(int token){runOnUiThread(()->MainActivity.this.startMic(token));}
   @JavascriptInterface public void stopMic(int token){runOnUiThread(()->MainActivity.this.stopMic(token));}
+  @JavascriptInterface public String loadToken(){return tokenVault==null?"":tokenVault.load();}
+  @JavascriptInterface public boolean saveToken(String value){return tokenVault!=null&&tokenVault.save(value);}
+  @JavascriptInterface public boolean clearToken(){return tokenVault!=null&&tokenVault.clear();}
  }
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().setStatusBarColor(Color.rgb(8,13,32));
   getWindow().setNavigationBarColor(Color.rgb(8,13,32));
+  tokenVault=new TokenVault(this);
   web=new WebView(this);
   web.setBackgroundColor(Color.rgb(8,13,32));
   WebSettings s=web.getSettings();
@@ -112,7 +117,7 @@ public class MainActivity extends Activity {
      return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",null,new ByteArrayInputStream(new byte[0]));
     }
     // Only the configured experimental brain may receive network requests.
-    if("https".equals(u.getScheme())&&"abqari-multi-80-test.gueddich46.workers.dev".equals(u.getHost()))return null;
+    if("https".equals(u.getScheme())&&"abqari-multi-80-test.gueddich46.workers.dev".equals(u.getHost())&&!request.isForMainFrame()&&java.util.Arrays.asList("/brain","/brain-explain","/memory-rag","/health").contains(u.getPath()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",null,new ByteArrayInputStream(new byte[0]));
    }
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
