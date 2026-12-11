@@ -16,5 +16,7 @@ limited=true;assert.equal((await handlePublic(req(),env,handlers)).status,429);l
 for(let i=0;i<100;i++)assert.equal((await handlePublic(req(),env,handlers)).status,200);
 assert.equal((await handlePublic(req(),env,handlers)).status,429);
 assert.equal(forwards,100);
+const invalid=new Request('https://example.invalid/public/brain',{method:'POST',headers:{Origin:origin,'Content-Type':'text/plain','CF-Connecting-IP':'192.0.2.1'},body:'{}'});
+assert.equal((await handlePublic(invalid,env,handlers)).status,415);
 assert.deepEqual(Object.keys(data).sort(),['count','day']);
 console.log('PASS: tokenless public route; disabled default; origin, body and IP limits; persistent global daily cap; no user data in budget.');

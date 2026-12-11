@@ -36,7 +36,7 @@ export async function handlePublic(request,env,handlers){
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:HEADERS});
  if(request.method!=='POST')return reply({error:'Not found'},404);
  if(env.PUBLIC_APP_ENABLED!=='true'||env.INTENT_ENABLED!=='true'||!env.GROQ_API_KEY||!env.PUBLIC_BUDGET||!env.PUBLIC_IP_LIMIT||!env.PUBLIC_UPSTREAM_LIMITER)return reply({error:'الخدمة العامة غير مفعلة بعد.'},503);
- if(!/^application\\/json(?:;|$)/i.test(request.headers.get('content-type')||''))return reply({error:'Invalid content type'},415);
+ if((request.headers.get('content-type')||'').split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({error:'Invalid content type'},415);
  const ip=request.headers.get('CF-Connecting-IP');if(!ip||ip.length>64)return reply({error:'Forbidden'},403);
  try{
   if(!(await env.PUBLIC_IP_LIMIT.limit({key:ip})).success)return reply({error:'بلغت حد الطلبات المؤقت. حاول لاحقًا.'},429);
