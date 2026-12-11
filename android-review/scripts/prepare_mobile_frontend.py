@@ -58,3 +58,18 @@ for text in ['العلم نور والجهل ظلام','تبلغ درجة الح
         audio,_=voice.run(None,{'tokens':np.array([piece['tokens']],dtype=np.int64),'stress':np.array([piece['stress']],dtype=np.int64),'voice':np.array([1],dtype=np.int64),'speed':f(1),'pitch_shift':f(0),'pitch_range':f(1)})
         assert audio.size>2400 and np.isfinite(audio).all() and np.abs(audio).max()>0.001
 print('PASS: CATT decoder parity and offline novel-text synthesis on CI CPU')
+
+# Check explicit shadda survives the predictor and is not inserted elsewhere.
+from mobile_frontend import preserve_shadda
+assert preserve_shadda('علّم', 'عَلَمَ') == 'عَلَّمَ'
+assert preserve_shadda('شدّ', 'شَدْ') == 'شَدّ'
+assert preserve_shadda('علَم', 'عَلَمَ') == 'عَلَمَ'
+assert preserve_shadda('علّم', 'عَمَلَ') == 'عَمَلَ'
+# Fully vowelled minimal pairs must differ at phoneme level.
+for a,b in [('عَلَّمَ','عَلَمَ'),('كَسَّرَ','كَسَرَ')]:
+    pa=phonemize(a);pb=phonemize(b)
+    assert list(pa.ids)!=list(pb.ids),(a,b,list(pa.ids))
+    for text in (a,b):
+        rows=json.loads(prepare(text,Bridge(),maximum))
+        assert rows and all(len(row['tokens'])==len(row['stress']) for row in rows)
+print('PASS: explicit shadda restoration and contrasting phoneme sequences')

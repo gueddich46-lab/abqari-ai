@@ -45,6 +45,9 @@ try{
  const multi='كيف حالك؟\nدرجة الحرارة 23.5 درجة.';
  await page.evaluate(text=>speakReply(text),multi);
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),multi);
+ const shadda='عَلَّمَ المعلّمُ التلاميذَ، ثمّ كرّر الشرح.';
+ await page.evaluate(text=>speakReply(text),shadda);
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),shadda);
  await page.evaluate(()=>cancelSpeech());
  assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
  await ask('اختبار عرض الرياضيات والجدول',/الكمية/);

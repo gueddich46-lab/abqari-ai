@@ -6,6 +6,24 @@ from tiny_voca_ar.numbers import expand_numbers
 from catt_tashkeel.tokenizer import TashkeelTokenizer
 from catt_tashkeel.utils import remove_non_arabic
 tok=TashkeelTokenizer()
+
+# Preserve explicitly supplied shadda through CATT's predicted vowel sequence.
+# No lexical guesses: align the Arabic base letters first, then restore shadda
+# only at positions actually marked in the source. Keep predicted vowels.
+_ARABIC_LETTER = re.compile(r'[\u0621-\u063a\u0641-\u064a][\u064b-\u065f\u0670]*')
+def preserve_shadda(source, predicted):
+    src = list(_ARABIC_LETTER.finditer(source))
+    dst = list(_ARABIC_LETTER.finditer(predicted))
+    if not any('\u0651' in m.group() for m in src):
+        return predicted
+    if [m.group()[0] for m in src] != [m.group()[0] for m in dst]:
+        return predicted
+    for a,b in reversed(list(zip(src,dst))):
+        if '\u0651' in a.group() and '\u0651' not in b.group():
+            marks=b.group()[1:].replace('\u0652','')
+            predicted=predicted[:b.start()]+b.group()[0]+'\u0651'+marks+predicted[b.end():]
+    return predicted
+
 def prepare(text, bridge, maximum):
     maximum=int(maximum)
     text=expand_numbers(str(text))
@@ -20,7 +38,7 @@ def prepare(text, bridge, maximum):
             predicted=json.loads(str(bridge.predict(json.dumps(ids))))
             if len(ids)!=len(predicted):
                 raise ValueError('CATT length mismatch')
-            result.append(tok.decode([ids],[predicted])[0])
+            result.append(preserve_shadda(p,tok.decode([ids],[predicted])[0]))
         return result
     af.diacritize=diacritize
     chunks=[]
