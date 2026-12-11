@@ -7,6 +7,7 @@ const endpoint='https://abqari-multi-80-test.gueddich46.workers.dev',key='TEST_O
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
+ await page.addInitScript(()=>{window.__am6Calls=[];window.AbqariAM6={speak:(text,token)=>{window.__am6Calls.push({text,token});window.abqAm6State(token,'playing','')},stop:()=>{window.__am6Calls.push({stop:true})}}});
  const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
  const math='الكسر \\(\\frac{1}{2}\\)\n\n\\[\\sqrt{9}=3\\]\n\n| العنصر | الكمية | السعر |\n|---|---|---|\n| أ | 2 | 5 |\n| ب | 3 | 6 |';
  await page.route('**/*',async r=>{
@@ -30,6 +31,10 @@ try{
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
  await page.reload();await ready();await auth();await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
+ await page.locator('#messages .assistant').last().locator('.reply-listen').click();
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),'مرجان بنفسجي');
+ await page.evaluate(()=>cancelSpeech());
+ assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
  await ask('اختبار عرض الرياضيات والجدول',/الكمية/);
  assert.equal(await page.locator('.brain-math[data-rendered="1"]').count(),2);
  assert.equal(await page.locator('.brain-vertical-table .brain-table-card').count(),2);

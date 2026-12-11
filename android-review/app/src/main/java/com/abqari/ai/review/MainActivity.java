@@ -10,6 +10,11 @@ import java.io.*;
 public class MainActivity extends Activity {
  private static final String HOME="https://appassets.androidplatform.net/assets/abqari-7-1-display-review.html";
  private WebView web;
+ private Am6Engine am6;
+ private final class VoiceBridge {
+  @JavascriptInterface public void speak(String text,int token){runOnUiThread(()->{if(am6!=null)am6.speak(text,token);});}
+  @JavascriptInterface public void stop(){runOnUiThread(()->{if(am6!=null)am6.stop();});}
+ }
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().setStatusBarColor(Color.rgb(8,13,32));
@@ -45,9 +50,12 @@ public class MainActivity extends Activity {
     return true;
    }
   });
+  am6=new Am6Engine(this,(token,state,detail)->{if(web!=null)web.evaluateJavascript("window.abqAm6State&&window.abqAm6State("+token+","+org.json.JSONObject.quote(state)+","+org.json.JSONObject.quote(detail)+")",null);});
+  web.addJavascriptInterface(new VoiceBridge(),"AbqariAM6");
   web.setWebChromeClient(new WebChromeClient());
   setContentView(web);web.loadUrl(HOME);
  }
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
- @Override protected void onDestroy(){if(web!=null)web.destroy();super.onDestroy();}
+ @Override protected void onStop(){if(am6!=null)am6.stop();if(web!=null)web.evaluateJavascript("typeof cancelSpeech==='function'&&cancelSpeech()",null);super.onStop();}
+ @Override protected void onDestroy(){if(am6!=null){am6.close();am6=null;}if(web!=null){web.removeJavascriptInterface("AbqariAM6");web.destroy();web=null;}super.onDestroy();}
 }
