@@ -57,11 +57,19 @@ const abqRelations=[
 ].map(r=>({query:r.query.map(abqNorm),note:r.note.map(abqNorm)}));
 const abqFamilyWords=['عائلتي','عايلتي','اسرتي','افراد عائلتي','افراد اسرتي','اهلي','عيلتي','عائله','عايله','اسره'].map(abqNorm);
 const abqHas=(s,term)=>(' '+s+' ').includes(' '+term+' ');
+function abqRecallQuestion(query){
+ return abqNorm(query)
+  .replace(/^(ما)(هو|هي|هما|اسم|اسمي|معني|معنا)(?= |$)/u,'$1 $2')
+  .replace(/^(من)(هو|هي|هما)(?= |$)/u,'$1 $2')
+  .replace(/^(هل)(تعرف|تعرفين|تتذكر|تذكر)(?= |$)/u,'$1 $2')
+  .replace(/^(ماذا)(تعرف|تتذكر|سجلت|حفظت)(?= |$)/u,'$1 $2')
+  .replace(/^(?:يا عبقري|عبقري)(?: |$)/u,'').trim();
+}
 function abqLocalRecall(data,query,share=false){
- const q=abqNorm(query);
+ const q=abqRecallQuestion(query);
  // Do not hijack general questions or web/search/translation commands.
  if(!q||/^(?:ابحث|ترجم|اكتب|انشئ|اشرح|قارن|كيف|لماذا|علاش|علاشا)(?: |$)/u.test(q))return null;
- const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
+ const ask=/^(?:ما|ماذا|هل|من|شنو|شنوه|شنوهما|شنوهيا|شنوهوا|شنوة|شنوما|شكون|قل|اذكر|ذكرني|تتذكر|تعرف|تعرفش|اسم|اسمي|شسم|اش|ايش|اين|وين|فين|كم|قداش|قداه|شنيه|شنهي|شني|شنوا|تذكر)(?: |$)/u.test(q)||/(?:^| )(?:شاسمها|شاسمه|شاسمو|اسمها|اسمه|اسمو|شكون)(?: |$)/u.test(q);
  if(!ask)return null;
  const roles=abqRelations.filter(r=>r.query.some(x=>abqHas(q,x)));
  const family=abqFamilyWords.filter(x=>!['عائله','عايله','اسره'].includes(x)).some(x=>abqHas(q,x));

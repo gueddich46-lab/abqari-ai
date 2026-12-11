@@ -79,6 +79,10 @@ try{
  const beforeLocal=requests.length;
  await page.context().setOffline(true);
  await ask('ما هو اسم اختي',/سارة/);
+ await ask('ماهو اسم اختي',/سارة/);
+ await ask('مااسم اختي',/سارة/);
+ await ask('ماهي اسم اختي',/سارة/);
+ await ask('وين تسكن اختي',/سارة/);
  await ask('شنوة اسم شقيقتي؟',/سارة/);
  await ask('شكون خويا',/أمين/);
  await ask('ما اسم زوجتي',/لم أجد/);

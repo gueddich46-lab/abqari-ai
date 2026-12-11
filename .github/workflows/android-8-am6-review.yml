@@ -1,4 +1,4 @@
-name: Build private Abqari 8.6.1 public Android APK
+name: Build private Abqari 8.6.2 public Android APK
 on:
   push:
     branches: [abqari-8-6-1-local-memory-review]
@@ -68,15 +68,15 @@ jobs:
           cd android-review
           gradle --no-daemon assembleDebug
           mkdir -p ../apk-review
-          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.6.1-PUBLIC-CANDIDATE.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk-review/ABQARI-AI-8.6.2-PUBLIC-CANDIDATE.apk
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
-          "$APKSIGNER" verify --verbose --print-certs ../apk-review/ABQARI-AI-8.6.1-PUBLIC-CANDIDATE.apk
+          "$APKSIGNER" verify --verbose --print-certs ../apk-review/ABQARI-AI-8.6.2-PUBLIC-CANDIDATE.apk
           cd ../apk-review
-          sha256sum ABQARI-AI-8.6.1-PUBLIC-CANDIDATE.apk > SHA256.txt
+          sha256sum ABQARI-AI-8.6.2-PUBLIC-CANDIDATE.apk > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ABQARI-AI-8.6.1-PUBLIC-CANDIDATE
+          name: ABQARI-AI-8.6.2-PUBLIC-CANDIDATE
           path: apk-review/
           if-no-files-found: error
           retention-days: 30

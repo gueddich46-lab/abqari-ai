@@ -45,3 +45,13 @@ assert.equal(local.recall('كيف أساعد أختي'),null);
 const before=storage.getItem(ABQ_MEMORY_V2);local.recall('ما هو اسم اختي');assert.equal(storage.getItem(ABQ_MEMORY_V2),before);
 local.enable(false);assert.match(local.recall('ما اسم اختي'),/متوقف/);local.enable(true);
 console.log('PASS_LOCAL_RECALL: Arabic/Tunisian family synonyms, distinct relations, opt-out, no mutation and unrelated questions untouched.');
+
+// Regression: the user's observed missing-space spelling must work offline.
+for(const q of ['ماهو اسم اختي','ماهو اسم أختي؟','ماهي اسم اختي','مااسم اختي','ما اسم اختي','ما هو اسم اختي','هلتعرف اسم اختي','هلتتذكر اسم اختي','شنوا اسم اختي','وين تسكن اختي','أين تعيش أختي','شكون اختي']){
+ assert.match(local.recall(q),/سارة/,q);
+ assert.doesNotMatch(local.recall(q),/أمين|مريم/,q);
+}
+assert.equal(local.recall('ماهو اسم رئيس تونس'),null);
+assert.equal(local.recall('ترجم اسم أختي إلى الفرنسية'),null);
+assert.equal(local.recall('ابحث عن اسم أختي'),null);
+console.log('PASS_LOCAL_RECALL_SPACING: joined question words, location variants and unrelated question isolation.');
