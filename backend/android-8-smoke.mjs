@@ -48,6 +48,9 @@ try{
  const shadda='عَلَّمَ المعلّمُ التلاميذَ، ثمّ كرّر الشرح.';
  await page.evaluate(text=>speakReply(text),shadda);
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),shadda);
+ const vowels='كَتَبَ التِّلْمِيذُ الدَّرْسَ، وكُتِبَ العُنْوَانُ.';
+ await page.evaluate(text=>speakReply(text),vowels);
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),vowels);
  await page.evaluate(()=>cancelSpeech());
  assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
  await ask('اختبار عرض الرياضيات والجدول',/الكمية/);

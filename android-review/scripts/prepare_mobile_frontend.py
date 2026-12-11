@@ -73,3 +73,20 @@ for a,b in [('عَلَّمَ','عَلَمَ'),('كَسَّرَ','كَسَرَ')]
         rows=json.loads(prepare(text,Bridge(),maximum))
         assert rows and all(len(row['tokens'])==len(row['stress']) for row in rows)
 print('PASS: explicit shadda restoration and contrasting phoneme sequences')
+
+from mobile_frontend import preserve_written_marks
+for source, prediction, expected in [
+    ('كَتَبَ','كُتِبَ','كَتَبَ'),
+    ('كُتِبَ','كَتَبَ','كُتِبَ'),
+    ('عَلَّمَ','عُلِّمَ','عَلَّمَ'),
+    ('مُعَلِّم','مَعْلَمٌ','مُعَلِّمٌ'),
+    ('مَدْرَسَةٌ','مَدُرِسَةً','مَدْرَسَةٌ'),
+    ('كتاب','كِتَابٌ','كِتَابٌ'),
+]:
+    assert preserve_written_marks(source,prediction)==expected,(source,prediction,preserve_written_marks(source,prediction))
+# Verify the production preparation path preserves distinct written vowels.
+for a,b in [('كَتَبَ','كُتِبَ'),('عَلَّمَ','عُلِّمَ')]:
+    first=json.loads(prepare(a,Bridge(),maximum))
+    second=json.loads(prepare(b,Bridge(),maximum))
+    assert first!=second,(a,b,first,second)
+print('PASS: explicit fatha, damma, kasra, sukun, tanwin and shadda are preserved')
