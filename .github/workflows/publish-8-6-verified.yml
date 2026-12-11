@@ -1,0 +1,34 @@
+name: Publish verified Abqari 8.6 to permanent release
+on:
+  push:
+    branches: [abqari-8-6-store-publish]
+    paths: ['.github/workflows/publish-8-6-verified.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/abqari-8-6-store-publish'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact approved artifact and signature
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/artifacts/16501976688/zip > candidate.zip
+          echo '71700445a2692b4fe15d654df1e492b5c38c8c59a508f607b86805d25332d480  candidate.zip' | sha256sum -c -
+          mkdir verified
+          unzip -q candidate.zip -d verified
+          cd verified
+          sha256sum -c SHA256.txt
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --verbose --print-certs ABQARI-AI-8.6-PUBLIC-CANDIDATE.apk
+          mv ABQARI-AI-8.6-PUBLIC-CANDIDATE.apk ABQARI-AI-8.6.apk
+          sha256sum ABQARI-AI-8.6.apk > SHA256.txt
+      - name: Publish permanent approved APK
+        run: |
+          gh release create abqari-v8.6 --target 9c8dc64adc8f7f2fed2d7ce43ef13bb9eb9a8533 --title 'عبقري AI 8.6' --notes 'Owner-approved initial public pilot, exact tested build 15 APK, debug-signed. No token; Serper primary, SerpApi fallback. 20 remote requests per installation per Tunis calendar day and 100 total. Personal notes remain local by default; online questions and chat context are sent to providers. Installation identifier is not authentication. Avoid sensitive data. Not a full security audit.' verified/ABQARI-AI-8.6.apk verified/SHA256.txt
+          gh release view abqari-v8.6 --json url,assets,tagName
