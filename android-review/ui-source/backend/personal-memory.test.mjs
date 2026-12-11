@@ -55,3 +55,20 @@ assert.equal(local.recall('ماهو اسم رئيس تونس'),null);
 assert.equal(local.recall('ترجم اسم أختي إلى الفرنسية'),null);
 assert.equal(local.recall('ابحث عن اسم أختي'),null);
 console.log('PASS_LOCAL_RECALL_SPACING: joined question words, location variants and unrelated question isolation.');
+
+local.clear();
+local.add('أنني أحب البرمجة');
+local.add('لا أحب الضوضاء');
+local.add('موعد اختبار الفريق الخميس','متنوعة');
+local.add('التصوير','هوايات وتفضيلات');
+local.add('اسم أختي سارة');
+for(const q of ['أنا ماذا أحب','ماذا أحب أنا','شنوة نحب','ما هي هواياتي']){
+ assert.match(local.recall(q),/البرمجة/,q);
+ assert.match(local.recall(q),/التصوير/,q);
+ assert.doesNotMatch(local.recall(q),/الضوضاء|سارة|الخميس/,q);
+}
+assert.match(local.recall('ابحث في ذاكرتي عن موعد اختبار الفريق'),/الخميس/);
+assert.match(local.recall('فتش في ذاكرتك على شيء غير محفوظ',true),/لم أجد/);
+assert.equal(local.recall('اشرح البرمجة'),null);
+local.enable(false);assert.match(local.recall('أنا ماذا أحب'),/متوقف/);local.enable(true);
+console.log('PASS_PRACTICAL_RECALL: explicit topic lookup, broad preferences, negatives excluded, local opt-out and unrelated questions.');
