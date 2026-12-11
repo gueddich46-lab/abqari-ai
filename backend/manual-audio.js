@@ -33,5 +33,6 @@ function cleanAm6SpeechText(value){
   .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0E\uFE0F\u200D\u20E3]/gu,' ')
   .replace(/^[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)/gm,'')
   .replace(/[*#\x60_~|•▪◆◦✓✔✗✘★☆→←►]+/g,' ')
+  .replace(/(^|[^\p{L}\p{M}])(طوّ?ره)(?=\s+بشير(?:\s+قديش)?(?:$|[^\p{L}\p{M}]))/gu,'$1طَوَّرَهُ')
   .trim();
 }

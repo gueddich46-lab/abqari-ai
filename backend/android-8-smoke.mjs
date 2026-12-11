@@ -51,6 +51,13 @@ try{
  const vowels='كَتَبَ التِّلْمِيذُ الدَّرْسَ، وكُتِبَ العُنْوَانُ.';
  await page.evaluate(text=>speakReply(text),vowels);
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),vowels);
+ for(const word of ['طوره','طوّره','طَوَّرَهُ']){
+  await page.evaluate(text=>speakReply(text),'تطبيق محادثة '+word+' بشير قديش.');
+  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),'تطبيق محادثة طَوَّرَهُ بشير قديش.');
+ }
+ const phase='المشروع في طوره الأول.';
+ await page.evaluate(text=>speakReply(text),phase);
+ assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),phase);
  await page.evaluate(()=>cancelSpeech());
  assert.equal(await page.evaluate(()=>window.__am6Calls.at(-1).stop),true);
  await ask('اختبار عرض الرياضيات والجدول',/الكمية/);
