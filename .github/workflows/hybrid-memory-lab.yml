@@ -1,0 +1,22 @@
+name: Abqari 8.7 hybrid local memory screening
+on:
+  push:
+    branches: [abqari-8-7-semantic-memory-lab]
+    paths: ['backend/memory-lab/hybrid_gate.py','backend/memory-lab/evaluate_hybrid.py','.github/workflows/hybrid-memory-lab.yml']
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4 onnxruntime==1.22.0 tokenizers==0.21.4 huggingface_hub==0.34.4
+      - run: python backend/memory-lab/evaluate_hybrid.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-memory-report
+          path: hybrid-memory-report.json

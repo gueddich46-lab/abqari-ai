@@ -1,0 +1,2 @@
+# Hybrid screening
+Typed evidence gate, multilingual E5 ranking, no generated facts. The gate can reject legitimate questions and can misclassify complex or multi-person notes; it is an experiment, not an answer engine. Exact-set accuracy, negative rejection and incorrect evidence are separately measured. Synthetic corpus authored alongside the implementation: not independent blinded validation. No user data, no API tokens, no app/worker/store changes. Next: independent dialect test set, adversarial relation/negation/ambiguity cases, ARM64 compatibility and memory/latency.
