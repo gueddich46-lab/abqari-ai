@@ -1,0 +1,28 @@
+name: BECHIR MEMORY ENGINE local language lab
+on:
+  push:
+    branches: [abqari-8-7-semantic-memory-lab]
+    paths: ['backend/bechir-memory-engine/evaluate_language.py','.github/workflows/bechir-language-lab.yml']
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/abqari-8-7-semantic-memory-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU runtime
+        env:
+          CMAKE_ARGS: '-DGGML_CUDA=OFF -DGGML_NATIVE=OFF'
+          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+        run: python -m pip install llama-cpp-python==0.3.16 huggingface_hub==0.34.4 numpy==1.26.4
+      - run: python backend/bechir-memory-engine/evaluate_language.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-language-screen-report
+          path: language-screen-report.json
+          if-no-files-found: error
