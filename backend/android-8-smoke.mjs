@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {chromium} from 'playwright';
 const html=fs.readFileSync('android-review/app/src/main/assets/index.html','utf8');
 const origin='https://appassets.androidplatform.net',home=origin+'/assets/abqari-7-1-display-review.html';
-const endpoint='https://abqari-multi-80-test.gueddich46.workers.dev',key='TEST_ONLY_NOT_A_REAL_SECRET_123456';
+const endpoint='https://abqari-multi-80-test.gueddich46.workers.dev/public';
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -16,17 +16,16 @@ try{
   if(url===endpoint+'/brain'){
    const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
-   const data=req.postDataJSON();requests.push(data);assert.equal(req.headers().authorization,'Bearer '+key);
+   const data=req.postDataJSON();requests.push(data);assert.equal(req.headers().authorization,undefined);
    const answer=data.question==='اختبار عرض الرياضيات والجدول'?math:data.question==='ما اسم دفتري؟'&&data.memory?.includes('دفتر مرجان بنفسجي')?'مرجان بنفسجي':'12';
    return r.fulfill({headers,contentType:'application/json',body:JSON.stringify({route:'general',query:'',answer})});
   }
   return r.abort();
  });
  const openHistory=page.getByRole('button',{name:'سجل المحادثات',exact:true});
- async function ready(){await page.waitForFunction(()=>document.documentElement.classList.contains('abq-fixed')&&!document.documentElement.classList.contains('abq-booting'));assert.equal(await page.locator('.abq-connection-dialog input[type=password]').count(),1);assert.equal(await page.locator('dialog[open]').count(),0)}
- async function auth(){await page.locator('.abq-connection-open').click();await page.locator('.abq-connection-dialog input[type=password]').fill(key);await page.locator('.abq-connection-dialog').getByRole('button',{name:'إغلاق',exact:true}).click()}
+ async function ready(){await page.waitForFunction(()=>document.documentElement.classList.contains('abq-fixed')&&!document.documentElement.classList.contains('abq-booting'));assert.equal(await page.locator('.abq-connection-dialog input[type=password]').count(),0);assert.equal(await page.locator('dialog[open]').count(),0)}
  async function ask(q,pattern){await page.locator('#prompt').fill(q);await page.locator('#form button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await page.locator('#messages .assistant').last().innerText(),pattern)}
- await page.goto(home);await ready();await auth();
+ await page.goto(home);await ready();
  await page.locator('#abq-mic').click();
  assert.ok(await page.evaluate(()=>window.__micToken>0));
  await page.evaluate(()=>{window.abqMicEvent(window.__micToken,'result','اختبار الإملاء الصوتي');window.abqMicEvent(window.__micToken,'end','')});
@@ -36,7 +35,8 @@ try{
  await ask('كم حاصل جمع 7 و5؟',/12/);assert.equal(requests.length,1);
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
- await page.reload();await ready();assert.equal(await page.locator('.abq-connection-dialog input[type=password]').inputValue(),key);await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
+ await page.reload();await ready();await ask('ما اسم دفتري؟',/12/);assert.ok(!requests.at(-1).memory?.length);
+ await page.locator('.abq-connection-open').click();await page.locator('#abq-share-notes').check();await page.locator('.abq-connection-dialog').getByRole('button',{name:'إغلاق',exact:true}).click();await page.reload();await ready();await ask('ما اسم دفتري؟',/مرجان بنفسجي/);assert.deepEqual(requests.at(-1).memory,['دفتر مرجان بنفسجي']);
  await page.locator('#messages .assistant').last().getByRole('button',{name:'استمع إلى الإجابة',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.__am6Calls.filter(x=>x.text).at(-1).text),'مرجان بنفسجي');
  const sample='ذهب محمد إلى المكتبة صباح اليوم، واشترى كتاباً جديداً عن الذكاء الاصطناعي، ثم عاد إلى منزله سعيداً.';
@@ -70,9 +70,8 @@ try{
  await openHistory.click();await page.locator('.abq-history-panel:not(.abq-personal-panel)').getByRole('button',{name:'ما اسم دفتري؟',exact:true}).click();
  assert.equal(await page.locator('.brain-math[data-rendered="1"]').count(),2);
  await page.locator('.abq-connection-open').click();
- await page.getByRole('button',{name:'حذف الرمز المحفوظ',exact:true}).click();
- assert.equal(await page.locator('.abq-connection-dialog input[type=password]').inputValue(),'');
- await page.reload();await ready();assert.equal(await page.locator('.abq-connection-dialog input[type=password]').inputValue(),'');
+ await page.locator('#abq-share-notes').uncheck();
+ await page.reload();await ready();assert.equal(await page.evaluate(()=>localStorage.getItem('abqari.share-personal-notes.v1')),'no');
  assert.deepEqual(errors,[]);
  console.log('PASS_ANDROID_8_3: restored interface/settings, saved history, persistent personal memory, rendered math/table, answer controls, responsive layout, mocked protected brain.');
 }finally{await browser.close()}

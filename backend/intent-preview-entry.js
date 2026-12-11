@@ -1,3 +1,5 @@
+import {handlePublic} from './public-app-worker.js';
+export {PublicBudget} from './public-app-worker.js';
 import {handleSemanticIntent,brightDataConfigured,testBrightData} from './semantic-intent-worker.js';
 import {handleBrain,handleBrainExplain,testQuotaMemory} from './brain-worker.js';
 import {handleRag} from './ai-memory-rag-worker.js';
@@ -40,6 +42,7 @@ async function testSerper(request,env,fetcher=fetch){
 
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
+ if(path.startsWith('/public/'))return handlePublic(request,env,{'/brain':handleBrain,'/brain-explain':handleBrainExplain,'/memory-rag':handleRag});
  const configured=env.INTENT_ENABLED==='true'&&!!env.GROQ_API_KEY&&typeof env.INTENT_TOKEN==='string'&&env.INTENT_TOKEN.length>=24&&!!env.INTENT_LIMITER;
  if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.3-android-display-review',serperConfigured:!!env.SERPER_API_KEY,brightDataConfigured:brightDataConfigured(env),searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
  // Isolated test-only UI. Normal application endpoints retain their original origin and token checks.

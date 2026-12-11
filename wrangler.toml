@@ -8,6 +8,7 @@ INTENT_ENABLED = "true"
 INTENT_MODEL = "openai/gpt-oss-120b"
 SEARCH_MODE = "serper"
 MULTI_ENGINE_ENABLED = "true"
+PUBLIC_APP_ENABLED = "false"
 
 [ai]
 binding = "AI"
@@ -19,3 +20,25 @@ namespace_id = "80091226"
   [ratelimits.simple]
   limit = 3
   period = 60
+
+[[ratelimits]]
+name = "PUBLIC_IP_LIMIT"
+namespace_id = "85091227"
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[ratelimits]]
+name = "PUBLIC_UPSTREAM_LIMITER"
+namespace_id = "85091228"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[durable_objects.bindings]]
+name = "PUBLIC_BUDGET"
+class_name = "PublicBudget"
+
+[[migrations]]
+tag = "public-v1"
+new_sqlite_classes = ["PublicBudget"]
