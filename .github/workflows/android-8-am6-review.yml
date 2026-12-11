@@ -8,6 +8,10 @@ on:
       - 'backend/patch-android-am6.py'
       - '.github/workflows/android-8-am6-review.yml'
       - 'backend/android-8-smoke.mjs'
+      - 'backend/public-app-worker.js'
+      - 'backend/public-app-worker.test.mjs'
+      - 'backend/intent-preview-entry.js'
+      - 'wrangler.toml'
       - 'android-review/**'
   workflow_dispatch:
 permissions:
