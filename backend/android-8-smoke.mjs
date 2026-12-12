@@ -91,6 +91,18 @@ try{
  await ask('شنوة اسم شقيقتي؟',/سارة/);
  await ask('شكون خويا',/أمين/);
  await ask('ما اسم زوجتي',/لم أجد/);
+ // Reproduce the reported natural possession sentence and confirm no API calls.
+ const beforeFriend=requests.length;
+ await ask('سجل عندك عندي صديقة اسمها ياسمين',/حفظت المعلومة/);
+ await ask('سجل عندك لدي صديق اسمه مراد',/حفظت المعلومة/);
+ await page.reload();await ready();
+ await ask('ما اسم صديقتي',/ياسمين/);
+ await ask('شنوة اسم صاحبتي',/ياسمين/);
+ await ask('ما اسم صديقي',/مراد/);
+ await ask('كم عمر صديقتي',/لم أجد/);
+ assert.equal(requests.length,beforeFriend,'local personal recall must not use gateway');
+ assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes.some(n=>n.text==='عندي صديقة اسمها ياسمين')));
+
  assert.equal(requests.length,beforeLocal);
  await page.context().setOffline(false);
  await ask('كم حاصل جمع 7 و5؟',/12/);

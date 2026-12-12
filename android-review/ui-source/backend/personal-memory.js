@@ -133,12 +133,15 @@ function abqCanonicalRelation(text){
 function abqEvidenceRows(notes){
  return notes.flatMap(n=>{
   const raw=abqFactText(n.text),canonical=abqCanonicalRelation(raw);
+  // Distinguish the spelling يدعى (is called) from يدعي (claims).
+  const spelling=raw.normalize('NFKC').replace(/[\p{M}\u0640]/gu,'');
+  if(/(?:^|\s)(?:يدعي|تدعي|يسمي|تسمي)(?:\s|$)/u.test(spelling))return [{...n,matchText:canonical.replace(/(?:^| )(?:يدعي|تدعي|يسمي|تسمي)(?= |$)/gu,' __nonname__'),evidence:raw}];
   const role=abqRoleHits(canonical);
   if(role.length!==1)return [{...n,matchText:canonical,evidence:raw}];
   const fields=abqRecallFields;
   const keys=Object.values(fields).flat().filter(k=>/(?:ها|ه|و)$/.test(k)||['تسكن','يسكن','تعيش','يعيش','تعمل','يعمل','تخدم','يخدم','تشتغل','يشتغل','تدرس','يدرس','تحب','يحب','تفضل','يفضل'].includes(k));
   // Split at explicit field boundaries, not every Arabic conjunction or word.
-  const pieces=raw.split(/(?:[،؛;]\s*|\s+و)(?=\S)/u);
+  const pieces=raw.split(/(?:[،؛;]\s*و?|\s+و)(?=\S)/u);
   if(pieces.length<2)return [{...n,matchText:canonical,evidence:raw}];
   const first=abqCanonicalRelation(pieces[0]),r=role[0];
   if(abqRoleHits(first).length!==1||!abqFieldHits(first).length)return [{...n,matchText:canonical,evidence:raw}];

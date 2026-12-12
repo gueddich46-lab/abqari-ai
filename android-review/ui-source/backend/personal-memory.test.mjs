@@ -180,5 +180,9 @@ for(const note of ['عندي صديقة اسمها ياسمين','سجل عند�
  }
  assert.equal(st.getItem(ABQ_MEMORY_V2),saved);
 }
+for(const note of ['صديقي يدعي أنه طبيب','صديقتي تدعي أنها مديرة','صديقي يسمي قطه مراد']){
+ const map=new Map();const st={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};const m=createAbqMemory(st,true);m.add(note);
+ assert.match(m.recall(note.startsWith('صديقتي')?'ما اسم صديقتي':'ما اسم صديقي'),/لم أجد/);cases++;
+}
 assert.ok(cases>=100);
 console.log('PASS_867_MATRIX: '+cases+' independent question/opt-out checks, synthetic data, exact user-reported grammar, reopening, no mutation, no cross-person/field guessing.');
