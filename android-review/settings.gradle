@@ -1,10 +1,11 @@
 pluginManagement {
     repositories {
+        google()
+        // Use the existing Google-hosted Maven Central mirror for all Central
+        // dependencies, not just Chaquopy. Keep Central as a fallback.
         maven {
             url 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content { includeGroupByRegex('com[.]chaquo[.]python([.].*)?') }
         }
-        google()
         mavenCentral()
         gradlePluginPortal()
     }
@@ -19,11 +20,12 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        google()
+        // Use the existing Google-hosted Maven Central mirror for all Central
+        // dependencies, not just Chaquopy. Keep Central as a fallback.
         maven {
             url 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content { includeGroupByRegex('com[.]chaquo[.]python([.].*)?') }
         }
-        google()
         mavenCentral()
     }
 }
