@@ -46,7 +46,7 @@ function abqRankMemory(notes,query,limit=12){
 // Conservative local recall: return saved text verbatim, never invent family facts.
 // Arabic and Tunisian relation synonyms remain distinct (sister is not wife, etc.).
 const abqRelations=[
- {query:['اختي','شقيقتي','خويتي'],note:['اخت','الاخت','شقيقه']},
+ {query:['اختي','شقيقتي','خويتي'],note:['اخت','الاخت','شقيقه','اخت شقيقه']},
  {query:['اخي','شقيقي','خويا','خوي'],note:['اخ','الاخ','شقيق']},
  {query:['امي','والدتي','ماما','يمه','يمتي'],note:['ام','الام','والده']},
  {query:['ابي','والدي','بابا','بويا'],note:['اب','الاب','والد']},
@@ -56,12 +56,12 @@ const abqRelations=[
  {query:['ابنتي','بنتي'],note:['ابنه','الابنه','بنت']},
  {query:['جدتي'],note:['جده','الجده']},
  {query:['جدي'],note:['جد','الجد']},
- {query:['عمي'],note:[]},
- {query:['عمتي'],note:[]},
- {query:['خالي'],note:[]},
- {query:['خالتي'],note:[]},
- {query:['صديقي','صاحبي','رفيقي'],note:[]},
- {query:['صديقتي','صاحبتي'],note:[]},
+ {query:['عمي'],note:['عم']},
+ {query:['عمتي'],note:['عمة']},
+ {query:['خالي'],note:['خال']},
+ {query:['خالتي'],note:['خالة']},
+ {query:['صديقي','صاحبي','رفيقي'],note:['صديق','صاحب','رفيق']},
+ {query:['صديقتي','صاحبتي','رفيقتي'],note:['صديقة','صاحبة','رفيقة']},
 ].map(r=>({query:r.query.map(abqNorm),note:r.note.map(abqNorm)}));
 const abqFamilyWords=['عائلتي','عايلتي','اسرتي','افراد عائلتي','افراد اسرتي','اهلي','عيلتي','عائله','عايله','اسره'].map(abqNorm);
 const abqHas=(s,term)=>(' '+s+' ').includes(' '+term+' ');
@@ -95,9 +95,9 @@ function abqPracticalRecall(data,query){
 
 // Small conservative evidence gate. It does not claim general semantic understanding.
 const abqRecallFields={
- name:['اسم','اسمها','اسمه','اسمو','اسمي','شاسمها','شاسمه','شاسمو','شسم','شكون','من هو','من هي'],
+ name:['اسم','اسمها','اسمه','اسمو','اسمي','تدعي','يدعي','تسمي','يسمي','تتسمي','يتسمي','شاسمها','شاسمه','شاسمو','شسم','شكون','من هو','من هي'],
  home:['اين','وين','فين','تسكن','يسكن','اسكن','نسكن','تعيش','يعيش','اعيش','نعيش','ساكن','ساكنه','سكن','عنوان','عنوانها','عنوانه','عنواني','مكان السكن','مقيم','مقيمه'],
- work:['عمل','عملها','عمله','عملي','وظيفه','وظيفتها','وظيفته','وظيفتي','مهنه','مهنتها','مهنته','مهنتي','تعمل','يعمل','اعمل','تخدم','يخدم','نخدم','خدمتها','خدمته'],
+ work:['عمل','عملها','عمله','عملي','تشتغل','يشتغل','اشتغل','وظيفه','وظيفتها','وظيفته','وظيفتي','مهنه','مهنتها','مهنته','مهنتي','تعمل','يعمل','اعمل','تخدم','يخدم','نخدم','خدمتها','خدمته'],
  age:['عمر','عمرها','عمره','عمري','سنها','سنه','سني'],
  birth:['ولدت','ولد','ميلاد','ميلادها','ميلاده','ميلادي'],
  study:['دراسه','دراستها','دراسته','دراستي','تدرس','يدرس','ادرس','تقرا','يقرا','نقرا'],
@@ -108,6 +108,48 @@ const abqRecallFields={
 };
 const abqFieldHits=t=>Object.entries(abqRecallFields).filter(([k,words])=>words.some(w=>abqHas(t,w))).map(([k])=>k);
 const abqRoleHits=t=>abqRelations.filter(r=>r.query.some(x=>abqHas(t,x)));
+// Build a read-only canonical subject from explicit possession grammar. A bare
+// relative ("صديقة") is not evidence that she is the user's friend. Do not
+// rewrite saved notes, infer possession from mentions, or merge different roles.
+function abqCanonicalRelation(text){
+ const t=abqNorm(text);
+ for(const role of abqRelations){
+  for(const noun of [...role.note].sort((a,b)=>b.length-a.length)){
+   for(const prefix of ['عندي '+noun,'انا عندي '+noun,'لدي '+noun,'لي '+noun,'عندي واحد '+noun,'عندي وحده '+noun,noun+' لي',noun+' عندي']){
+    if(t===prefix||t.startsWith(prefix+' '))return role.query[0]+t.slice(prefix.length);
+   }
+   for(const field of ['اسم','عمر','عنوان','هاتف','لون','عمل','مهنه','وظيفه']){
+    for(const prefix of [field+' '+noun+' لي',field+' '+noun+' عندي']){
+     if(t.startsWith(prefix+' '))return field+' '+role.query[0]+t.slice(prefix.length);
+    }
+   }
+  }
+ }
+ return t;
+}
+// Preserve the exact original text; only split explicit, same-subject fields.
+// Complex or uncertain compound statements are deliberately left to the
+// existing conservative guard. No hidden network or model calls.
+function abqEvidenceRows(notes){
+ return notes.flatMap(n=>{
+  const raw=abqFactText(n.text),canonical=abqCanonicalRelation(raw);
+  const role=abqRoleHits(canonical);
+  if(role.length!==1)return [{...n,matchText:canonical,evidence:raw}];
+  const fields=abqRecallFields;
+  const keys=Object.values(fields).flat().filter(k=>/(?:ها|ه|و)$/.test(k)||['تسكن','يسكن','تعيش','يعيش','تعمل','يعمل','تخدم','يخدم','تشتغل','يشتغل','تدرس','يدرس','تحب','يحب','تفضل','يفضل'].includes(k));
+  // Split at explicit field boundaries, not every Arabic conjunction or word.
+  const pieces=raw.split(/(?:[،؛;]\s*|\s+و)(?=\S)/u);
+  if(pieces.length<2)return [{...n,matchText:canonical,evidence:raw}];
+  const first=abqCanonicalRelation(pieces[0]),r=role[0];
+  if(abqRoleHits(first).length!==1||!abqFieldHits(first).length)return [{...n,matchText:canonical,evidence:raw}];
+  const rest=pieces.slice(1).map(part=>{
+   const t=abqNorm(part);
+   return keys.some(k=>t.startsWith(k+' '))&&!abqRoleHits(t).length?{matchText:r.query[0]+' '+t,evidence:part.trim()}:null;
+  });
+  if(rest.some(x=>!x))return [{...n,matchText:canonical,evidence:raw}];
+  return [{...n,matchText:first,evidence:pieces[0].trim()},...rest.map(x=>({...n,...x}))];
+ });
+}
 const abqQualifier=t=>['الكبرى','الصغرى','الكبيره','الصغيره','اكبر','اصغر','الكبير','الصغير'].map(abqNorm).find(x=>abqHas(t,x));
 const abqNested=t=>/(?:^| )(?:ام|اب|اخت|اخ|ابن|ابنه|زوج|زوجه|والده|والد|مدير|مديره|صديق|صديقه|جار|جاره|طبيب|طبيبه|معلم|معلمه|استاذ|استاذه)(?: |$)/u.test(t);
 const abqMissing='لم أجد معلومة مطابقة في ذاكرتي الشخصية المحلية. يمكنك مراجعة المعلومات المسجلة أو صياغة السؤال بطريقة أوضح.';
@@ -136,11 +178,11 @@ function abqLocalRecall(data,query,share=false){
  if((roles.length||self)&&fields.length!==1)return abqMissing;
  const field=fields[0];
  const qterms=abqTerms(q).filter(x=>!['سجلت','سجلته','حفظت','ذكرني','بما','الذي','ماذا','تتذكر'].includes(x));
- const matches=data.notes.filter(n=>{
-  const t=abqNorm(abqFactText(n.text)),nr=abqRoleHits(t),nf=abqFieldHits(t);
+ const matches=abqEvidenceRows(data.notes).filter(n=>{
+  const t=n.matchText,nr=abqRoleHits(t),nf=abqFieldHits(t);
   if(roles.length||self){
    if(abqNested(t)||nf.length!==1||nf[0]!==field)return false;
-   if(workPlace&&!/(?:^| )(?:تعمل|يعمل|اعمل|تخدم|يخدم|نخدم) (?:في|لدي|عند|ب) \S/u.test(t)&&!/(?:^| )(?:مكان العمل|مكان عملها|مكان عمله|مقر العمل|مقر عمله|مقر عملها)(?: |$)/u.test(t))return false;
+   if(workPlace&&!/(?:^| )(?:تعمل|يعمل|اعمل|تخدم|يخدم|نخدم|تشتغل|يشتغل|اشتغل) (?:في|لدي|عند|ب) \S/u.test(t)&&!/(?:^| )(?:مكان العمل|مكان عملها|مكان عمله|مقر العمل|مقر عمله|مقر عملها)(?: |$)/u.test(t))return false;
    if(roles.length){
     if(nr.length!==1||nr[0]!==roles[0])return false;
     if(qualifier&&abqQualifier(t)!==qualifier)return false;
@@ -159,7 +201,7 @@ function abqLocalRecall(data,query,share=false){
  if(!matches.length)return abqMissing;
  const shown=matches.slice(-12).reverse();
  const heading=(roles.length||self)&&shown.length>1?'وجدت أكثر من سجل مطابق؛ لا أستطيع الجزم بأيها الحالي. هذه النصوص المحفوظة:':shown.length===1?'حسب ما سجلته في ذاكرتي الشخصية:':'وجدت هذه المعلومات في ذاكرتي الشخصية:';
- return heading+'\n'+shown.map(n=>abqFactText(n.text)).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
+ return heading+'\n'+shown.map(n=>n.evidence).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
 }
 
 function abqMemoryCommand(text){

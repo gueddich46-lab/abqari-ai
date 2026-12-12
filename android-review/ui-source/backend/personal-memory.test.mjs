@@ -128,3 +128,57 @@ assert.match(local.recall('وين يخدم خويا؟'),/شركة النور/);
 assert.match(local.recall('وين يسكن خويا؟'),/قفصة/);
 assert.equal(local.recall('ما عاصمة اليابان؟'),null);
 console.log('PASS_RECORDED_CONTEXT: explicitly saved car, work location versus occupation and residence, unknown workplace, general question untouched.');
+
+// 8.6.7: independent synthetic regression matrix, including the observed
+// possession form. No actual user notes are used. All reads must be immutable.
+let cases=0;
+const scenarios=[
+ {notes:['عندي صديقة اسمها ياسمين','عندي صديق اسمه مراد'],qs:['ما اسم صديقتي','ماهو اسم صديقتي','هل تعرف اسم صاحبتي','شنوة اسم صاحبتي','شنوا اسم رفيقتي','شكون صديقتي','صديقتي شاسمها','ما اسم صاحبتي؟'],yes:/ياسمين/,no:/مراد/},
+ {notes:['لدي صديقة تدعى ياسمين','لي صديق يدعى مراد'],qs:['ما اسم صديقتي','ماهي اسم صديقتي','شكون صاحبتي','شنو اسم رفيقتي','هلتتذكر اسم صديقتي','مااسم صديقتي'],yes:/ياسمين/,no:/مراد/},
+ {notes:['صديقة لي اسمها ياسمين','اسم صديقي مراد'],qs:['ما اسم صديقتي','شنوة اسم صاحبتي','هل تعرف اسم رفيقتي','شكون صاحبتي'],yes:/ياسمين/,no:/مراد/},
+ {notes:['عندي صاحبة اسمها ياسمين','عندي صاحب اسمو مراد'],qs:['ما اسم صديقتي','ما اسم رفيقتي','شنوة اسم صاحبتي','شكون صاحبتي'],yes:/ياسمين/,no:/مراد/},
+ {notes:['سجل عندك أن عندي أخت اسمها هند','عندي أخ اسمه نادر'],qs:['ما اسم اختي','ماهو اسم شقيقتي','شنوة اسم خويتي','هل تعرف اسم اختي','شكون اختي'],yes:/هند/,no:/نادر/},
+ {notes:['لدي أخ اسمه نادر','عندي أخت اسمها هند'],qs:['ما اسم اخي','ماهو اسم شقيقي','شنوة اسم خويا','هل تعرف اسم اخي','شكون خويا'],yes:/نادر/,no:/هند/},
+ {notes:['لي ابنة اسمها ريم','لي ابن اسمه مالك'],qs:['ما اسم ابنتي','شنوة اسم بنتي','شكون بنتي','هل تتذكر اسم ابنتي'],yes:/ريم/,no:/مالك/},
+ {notes:['عندي ولد اسمه مالك','عندي بنت اسمها ريم'],qs:['ما اسم ابني','شنوة اسم ولدي','شكون وليدي','هل تعرف اسم ولدي'],yes:/مالك/,no:/ريم/},
+ {notes:['عندي زوجة اسمها هدى','صديقتي اسمها ياسمين'],qs:['ما اسم زوجتي','شنوة اسم مرتي','شكون قرينتي','هل تتذكر اسم زوجتي'],yes:/هدى/,no:/ياسمين/},
+ {notes:['عندي صديقة تسكن في نابل','عندي صديقة اسمها ياسمين','صديقي يسكن في سوسة'],qs:['وين تسكن صديقتي','أين تعيش صاحبتي','فين تسكن رفيقتي','ما اسم المدينة التي تعيش فيها صديقتي'],yes:/نابل/,no:/ياسمين|سوسة/},
+ {notes:['عندي صديقة اسمها ياسمين وتعمل في مكتبة','صديقي يعمل في شركة'],qs:['ما اسم صديقتي','شنوة اسم صاحبتي','شكون صديقتي'],yes:/ياسمين/,no:/مكتبة|شركة/},
+ {notes:['عندي صديقة اسمها ياسمين وتسكن في نابل','صديقي يسكن في سوسة'],qs:['وين تسكن صديقتي','أين تعيش صاحبتي','فين تسكن رفيقتي'],yes:/نابل/,no:/ياسمين|سوسة/},
+ {notes:['صديقتي اسمها ياسمين، وتعمل في مكتبة','صديقي يعمل في شركة'],qs:['أين تعمل صديقتي','وين تخدم صاحبتي'],yes:/مكتبة/,no:/ياسمين|شركة/},
+ {notes:['عندي صديقة عمرها 27','صديقتي اسمها ياسمين','صديقي عمره 35'],qs:['كم عمر صديقتي','قداش عمر صاحبتي','ما عمر رفيقتي'],yes:/27/,no:/35|ياسمين/},
+ {notes:['عندي صديقة اسمها ياسمين','صديقي اسمه مراد'],qs:['ما عمر صديقتي','وين تسكن صاحبتي','ما عمل صديقتي','ما اسم زوجتي','كم عمر اخي','ما اسم ابنتي'],yes:/لم أجد/,no:/ياسمين|مراد/},
+ {notes:['صديقة اسمها ياسمين','أم صديقي اسمها هدى','أخت صديقتي اسمها ندى'],qs:['ما اسم صديقتي','ما اسم صديقي','شنوة اسم صاحبتي'],yes:/لم أجد/,no:/ياسمين|هدى|ندى/},
+ {notes:['لا توجد عندي صديقة اسمها ياسمين','كان عندي صديق اسمه مراد','صديقة أختي اسمها هند'],qs:['ما اسم صديقتي','ما اسم صديقي','ما اسم اختي'],yes:/لم أجد/,no:/ياسمين|مراد|هند/},
+ {notes:['عندي صديقة اسمها ياسمين','لدي صديقة اسمها ندى'],qs:['ما اسم صديقتي','شنوة اسم صاحبتي','شكون رفيقتي'],yes:/لا أستطيع الجزم/,no:/$^/},
+ {notes:['عندي صديقة اسمها ياسمين'],qs:['ما اسم رئيس تونس','ما عاصمة فرنسا','ترجم اسم صديقتي','اشرح معنى الصداقة','ابحث عن اسم صديقتي'],null:true},
+];
+for(const sc of scenarios){
+ const mem=new Map();const st={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v)};
+ const instance=createAbqMemory(st,true);
+ for(const note of sc.notes)instance.add(note);
+ const frozen=st.getItem(ABQ_MEMORY_V2);
+ // Recreate memory instance as on reopening the application.
+ const reloaded=createAbqMemory(st,true);
+ for(const q of sc.qs){
+  const answer=reloaded.recall(q);cases++;
+  if(sc.null)assert.equal(answer,null,q);
+  else{assert.match(answer,sc.yes,q);assert.doesNotMatch(answer,sc.no,q)}
+  assert.equal(st.getItem(ABQ_MEMORY_V2),frozen,'recall must not rewrite saved data');
+ }
+ reloaded.enable(false);
+ assert.match(reloaded.recall('ما اسم صديقتي'),/متوقف/);cases++;
+ reloaded.enable(true);
+}
+// Existing manually saved records (including the command prefix) remain untouched.
+for(const note of ['عندي صديقة اسمها ياسمين','سجل عندك عندي صديقة اسمها ياسمين','سجل عندك أن عندي صديقة اسمها ياسمين','لدي صديقة تدعى ياسمين']){
+ const map=new Map([[ABQ_MEMORY_V2,JSON.stringify({enabled:true,notes:[{id:'legacy-friend',text:note,category:'عائلة وأصدقاء'}]})]]);
+ const st={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+ const saved=st.getItem(ABQ_MEMORY_V2),m=createAbqMemory(st,true);
+ for(const q of ['ما اسم صديقتي','شنوة اسم صاحبتي','هل تعرف اسم رفيقتي']){
+  assert.match(m.recall(q),/ياسمين/,q);cases++;
+ }
+ assert.equal(st.getItem(ABQ_MEMORY_V2),saved);
+}
+assert.ok(cases>=100);
+console.log('PASS_867_MATRIX: '+cases+' independent question/opt-out checks, synthetic data, exact user-reported grammar, reopening, no mutation, no cross-person/field guessing.');
