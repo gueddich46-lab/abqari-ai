@@ -79,8 +79,22 @@ function abqPracticalRecall(data,query){
  const q=abqRecallQuestion(query);
  const prefix=q.match(/^(?:ابحث|فتش|ابحث لي|فتش لي) (?:في ذاكرتي|في ذاكرتك|في المعلومات المحفوظه) (?:عن|علي) (.+)$/u);
  const broad=/^(?:انا )?(?:ماذا|ما|شنو|شنوه|شنوة|شنوا|اش) (?:احب|نحب|افضل|نفضل)(?: انا)?$/u.test(q)||/^(?:ما|ماذا|شنو|شنوة|شنوه|شنوا) (?:هي |هيا )?(?:هواياتي|اهتماماتي|تفضيلاتي)(?: المفضله)?$/u.test(q);
- if(!prefix&&!broad)return null;
+ // An explicitly self-directed favourite-project question has a local evidence
+ // route. Do not infer a preference merely from a project mention or a relative's note.
+ const favoriteProject=/^(?:(?:ما|ماذا|شنو|شنوه|شنوة|شنوا|اش) (?:هو )?|هل (?:تتذكر|تعرف) )مشروعي المفضل$/u.test(q);
+ if(!prefix&&!broad&&!favoriteProject)return null;
  if(!data.enabled)return 'استخدام الذاكرة الشخصية متوقف. يمكنك تفعيله من قائمة الذاكرة الشخصية.';
+ if(favoriteProject){
+  const matches=data.notes.filter(n=>{
+   const t=abqNorm(abqFactText(n.text));
+   if(!/^(?:انا )?مشروعي المفضل(?: |$)/u.test(t))return false;
+   const value=t.replace(/^(?:انا )?مشروعي المفضل(?: هو)?(?= |$)/u,'').trim();
+   return !!value&&!/^(?:ليس|ليست|لا|مش|موش|لم|لن|كان|كانت|ربما|قد|هل|ما|غير|هو|السابق|سابقا|سابقا كان)(?: |$)/u.test(value);
+  });
+  if(!matches.length)return 'لم أجد مشروعك المفضل في ذاكرتي الشخصية. يمكنك قول: تذكّر أن مشروعي المفضل هو ثم اسم المشروع.';
+  const shown=matches.slice(-12).reverse();
+  return (shown.length>1?'وجدت أكثر من سجل مطابق؛ لا أستطيع الجزم بأيها الحالي. هذه النصوص المحفوظة:':'حسب ما سجلته في ذاكرتي الشخصية:')+'\n'+shown.map(n=>abqFactText(n.text)).join('\n')+(matches.length>12?'\nتوجد معلومات إضافية في قائمة الذاكرة.':'');
+ }
  const terms=prefix?[...new Set(abqTerms(prefix[1]))]:[];
  const matches=data.notes.filter(n=>{
   const t=abqNorm(abqFactText(n.text));
@@ -208,7 +222,7 @@ function abqLocalRecall(data,query,share=false){
 }
 
 function abqMemoryCommand(text){
- const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر أنني|تذك[ّ]?ر أني|remember that)(?:\s*[:：،]\s*|\s+|$)(.*)$/iu);
+ const m=String(text).trim().match(/^(?:سج[ّ]?ل عندك|سج[ّ]?ل في ذاكرتك|احفظ في ذاكرتك|احفظ عندك|تذك[ّ]?ر (?:[أا]نني|[أا]ني|[أا]ن)|remember that)(?:\s*[:：،]\s*|\s+|$)(.*)$/iu);
  return m?m[1].trim():null;
 }
 function validAbqMemory(data,max=ABQ_MEMORY_MAX){
@@ -287,3 +301,4 @@ function mountAbqariPersonalMemory(expanded=false){
   }
  };
 }
+

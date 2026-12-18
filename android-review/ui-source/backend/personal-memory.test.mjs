@@ -186,3 +186,38 @@ for(const note of ['صديقي يدعي أنه طبيب','صديقتي تدعي 
 }
 assert.ok(cases>=100);
 console.log('PASS_867_MATRIX: '+cases+' independent question/opt-out checks, synthetic data, exact user-reported grammar, reopening, no mutation, no cross-person/field guessing.');
+
+
+ // User-reported v9 device regression: explicit save followed by a fresh chat,
+ // including Arabic/Tunisian question forms and privacy-preserving local recall.
+ {
+  const map=new Map(), st={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+  const mem=createAbqMemory(st,true);
+  const command='تذكّر أن مشروعي المفضل هو BECHIR Store';
+  assert.equal(abqMemoryCommand(command),'مشروعي المفضل هو BECHIR Store');
+  assert.equal(abqMemoryCommand('تذكر ان مشروعي المفضل هو BECHIR Store'),'مشروعي المفضل هو BECHIR Store');
+  assert.equal(abqMemoryCommand('تذكّر أنني أحب البرمجة'),'أحب البرمجة');
+  assert.equal(abqMemoryCommand('هل تتذكر أن مشروعي المفضل هو BECHIR Store؟'),null);
+  assert.equal(abqMemoryCommand('تذكر أنظمة التشغيل'),null);
+  assert.equal(abqMemoryCommand('تذكر أن'), '');
+  for(const note of ['أعمل على مشروع BECHIR Photo','مشروع صديقي المفضل هو Example','مشروعي المفضل ليس Example','مشروعي المفضل هو','مشروعي المفضل سابقاً Example','مشروعي المفضل هو ربما Example'])mem.add(note);
+  assert.match(mem.recall('ما هو مشروعي المفضل؟'),/لم أجد/);
+  mem.add(abqMemoryCommand(command));
+  const stored=map.get(ABQ_MEMORY_V2), reloaded=createAbqMemory(st,true);
+  for(const q of ['ما هو مشروعي المفضل؟','ما هو مشروعي المفضل','ماهو مشروعي المفضل','ما مشروعي المفضل','شنوة مشروعي المفضل؟','هل تتذكر مشروعي المفضل؟']){
+   for(const share of [false,true]){
+    const reply=reloaded.recall(q,share);
+    assert.match(reply,/BECHIR Store/,q);
+    assert.doesNotMatch(reply,/Example|BECHIR Photo/,q);
+   }
+  }
+  assert.equal(reloaded.recall('ما هو المشروع المفضل؟'),null);
+  assert.equal(reloaded.recall('اشرح مشروعي المفضل'),null);
+  assert.equal(map.get(ABQ_MEMORY_V2),stored,'recall must not alter memory');
+  reloaded.enable(false);assert.match(reloaded.recall('ما هو مشروعي المفضل؟'),/متوقف/);reloaded.enable(true);
+  reloaded.add('مشروعي المفضل هو ABQARI AI');assert.match(reloaded.recall('ما هو مشروعي المفضل؟'),/لا أستطيع الجزم/);
+  assert.match(reloaded.recall('ما هو مشروعي المفضل؟'),/ABQARI AI/);
+  assert.match(reloaded.recall('ما هو مشروعي المفضل؟'),/BECHIR Store/);
+ }
+ console.log('PASS_V9_FAVORITE_PROJECT: actual device wording, fresh session, opt-out, unrelated/negative notes and ambiguity; no remote call.');
+ 

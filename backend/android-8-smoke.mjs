@@ -103,7 +103,16 @@ try{
  assert.equal(requests.length,beforeFriend,'local personal recall must not use gateway');
  assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes.some(n=>n.text==='عندي صديقة اسمها ياسمين')));
 
- assert.equal(requests.length,beforeLocal);
+ // Exact report from the 9.0.0 Android session: save a favourite project,
+ // start a new chat, and recall it without a connection or sharing consent.
+ await ask('تذكّر أن مشروعي المفضل هو BECHIR Store',/حفظت المعلومة/);
+ assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes.some(n=>n.text==='مشروعي المفضل هو BECHIR Store')));
+ await openHistory.click();
+ await page.locator('.abq-history-new').click();
+ await ask('ما هو مشروعي المفضل',/BECHIR Store/);
+ await page.reload();await ready();
+ await ask('شنوة مشروعي المفضل؟',/BECHIR Store/);
+ assert.equal(requests.length,beforeLocal,'saving and recalling the project must stay local');
  await page.context().setOffline(false);
  await ask('كم حاصل جمع 7 و5؟',/12/);
  assert.equal(requests.length,beforeLocal+1);
@@ -112,3 +121,4 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS_ANDROID_8_3: restored interface/settings, saved history, persistent personal memory, rendered math/table, answer controls, responsive layout, mocked protected brain.');
 }finally{await browser.close()}
+
