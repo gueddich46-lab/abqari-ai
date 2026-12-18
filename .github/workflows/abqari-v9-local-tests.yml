@@ -23,6 +23,8 @@ jobs:
           node android-review/ui-source/backend/personal-memory.test.mjs
           node backend/public-app-worker.test.mjs
           node backend/search-quota-review.test.mjs
+          node backend/brain.test.mjs
+          node backend/v9-engine-resilience.test.mjs
       - name: Validate Python build script syntax
         run: python3 -m py_compile backend/build-android-8-review.py
       - name: Verify exact approved launcher icon

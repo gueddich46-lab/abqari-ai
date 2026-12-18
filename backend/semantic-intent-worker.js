@@ -85,14 +85,23 @@ async function cloudflareCompletion(env,body,ms){
  }finally{clearTimeout(timer)}
 }
 async function groqWithQuotaFallback(env,fetcher,body,ms=15000){
- const send=model=>fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({...body,model}),signal:AbortSignal.timeout(ms)});
  const model=body.model||'openai/gpt-oss-120b';
  const compatible=economicalSearchEnabled(env)&&!body.tools?.some(t=>t.type==='browser_search');
  if(env.AI_PROVIDER_MODE==='cloudflare-test')return compatible?cloudflareCompletion(env,body,ms):{ok:false,status:503};
- let response=await send(model);
- if(response.status===429&&compatible&&model==='openai/gpt-oss-120b'){
-  response=await send('openai/gpt-oss-20b');
-  if(response.status===429&&env.MULTI_ENGINE_ENABLED==='true'&&env.AI)return cloudflareCompletion(env,body,ms);
+ // Opt-in V9 routing. Keep the production behavior unchanged until the owner
+ // approves a staged Worker deployment. Retry explicit transient HTTP failure
+ // responses only; never retry an ambiguous timeout or aborted connection.
+ const resilient=compatible&&env.V9_RESILIENT_FALLBACK==='true';
+ const deadline=Date.now()+ms;
+ const remaining=()=>resilient?Math.max(0,deadline-Date.now()):ms;
+ const send=(selected,timeout)=>fetcher('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({...body,model:selected}),signal:AbortSignal.timeout(Math.max(1,timeout))});
+ const recoverable=res=>res.status===429||(resilient&&[500,502,503].includes(res.status));
+ let response=await send(model,ms);
+ if(compatible&&model==='openai/gpt-oss-120b'&&recoverable(response)){
+  if(resilient&&remaining()<500)return response;
+  response=await send('openai/gpt-oss-20b',remaining());
+  if(recoverable(response)&&env.MULTI_ENGINE_ENABLED==='true'&&env.AI&&(!resilient||remaining()>=500))
+   return cloudflareCompletion(env,body,remaining());
  }
  return response;
 }
@@ -367,3 +376,4 @@ async function handleSemanticIntent(request,env,reply,fetcher=fetch,now=new Date
  }catch{return reply({error:'Intent request failed'},502)}
 }
 export {handleSemanticIntent,validIntentInput,explicitSourceRequest,economicalSearchEnabled,searchEconomical,groqWithQuotaFallback,brightDataConfigured,testBrightData,serpApiConfigured,testSerpApi,eligibleSearchProviders};
+
