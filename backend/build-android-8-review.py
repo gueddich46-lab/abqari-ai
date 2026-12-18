@@ -39,6 +39,9 @@ with tempfile.TemporaryDirectory(prefix='abqari-ui-') as tmp:
     path=stage/'backend/personal-memory.js';memory=path.read_text(encoding='utf-8')
     memory=swap(memory,"  if(raw===null)return {enabled:true,notes:[]};","  if(raw===null&&expanded){const legacy=storage.getItem('abqari.android.notes.v1');if(legacy!==null){const list=JSON.parse(legacy);if(!Array.isArray(list)||list.length>12||list.some(x=>typeof x!=='string'||!x.trim()||x.length>180))throw Error('تعذر نقل ملاحظات 8.2 القديمة.');const data={enabled:true,notes:[...new Set(list)].map(text=>({id:crypto.randomUUID(),text,category:abqCategory(text)}))};raw=JSON.stringify(data);storage.setItem(key,raw)}}\n  if(raw===null)return {enabled:true,notes:[]};")
     path.write_text(memory,encoding='utf-8')
+    subprocess.run(['node',str(stage/'backend/local-backup.test.mjs')],check=True)
+    history=stage/'backend/chat-history.js'
+    history.write_text((stage/'backend/local-backup.js').read_text(encoding='utf-8')+'\n'+history.read_text(encoding='utf-8'),encoding='utf-8')
     for name in ['https-preview-router.js','interface-review.js','chat-history.js','personal-memory.js']:
         subprocess.run(['node','--check',str(stage/'backend'/name)],check=True)
     subprocess.run(['node',str(stage/'backend/personal-memory.test.mjs')],check=True)
@@ -60,3 +63,4 @@ for marker in ['mountAbqariHistory','mountAbqariPersonalMemory','brain-vertical-
 target=root/'android-review/app/src/main/assets/index.html'
 target.parent.mkdir(parents=True,exist_ok=True);target.write_text(html,encoding='utf-8')
 print('ANDROID_8_3_ASSETS: exact 7.1 interface restored, local history and 1000-note memory, pinned math renderer, authenticated 8.2 brain.')
+

@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
  private static final String HOME="https://appassets.androidplatform.net/assets/abqari-7-1-display-review.html";
  private WebView web;
  private Am6Engine am6;
+ private LocalBackupBridge backup;
  private SpeechRecognizer recognizer;
  private int micToken=0;
  private int pendingPermission=0;
@@ -126,10 +127,16 @@ public class MainActivity extends Activity {
   });
   am6=new Am6Engine(this,(token,state,detail)->{if(web!=null)web.evaluateJavascript("window.abqAm6State&&window.abqAm6State("+token+","+org.json.JSONObject.quote(state)+","+org.json.JSONObject.quote(detail)+")",null);});
   web.addJavascriptInterface(new VoiceBridge(),"AbqariAM6");
+  backup=new LocalBackupBridge(this,web,HOME);
+  web.addJavascriptInterface(backup,"AbqariBackup");
   web.setWebChromeClient(new WebChromeClient());
   setContentView(web);web.loadUrl(HOME);
  }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);if(backup!=null)backup.onResult(request,result,data);
+ }
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
  @Override protected void onStop(){pendingPermission=0;endMic(true);if(am6!=null)am6.stop();if(web!=null)web.evaluateJavascript("typeof cancelSpeech==='function'&&cancelSpeech()",null);super.onStop();}
- @Override protected void onDestroy(){pendingPermission=0;endMic(true);if(am6!=null){am6.close();am6=null;}if(web!=null){web.removeJavascriptInterface("AbqariAM6");web.destroy();web=null;}super.onDestroy();}
+ @Override protected void onDestroy(){pendingPermission=0;endMic(true);if(am6!=null){am6.close();am6=null;}if(backup!=null){backup.close();backup=null;}if(web!=null){web.removeJavascriptInterface("AbqariBackup");web.removeJavascriptInterface("AbqariAM6");web.destroy();web=null;}super.onDestroy();}
 }
+

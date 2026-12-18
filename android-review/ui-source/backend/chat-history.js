@@ -1,4 +1,5 @@
 // Version 6.8: local conversations, never credentials or raw HTML.
+function abqariValidConversation(c){return c&&typeof c.id==='string'&&typeof c.title==='string'&&Number.isFinite(c.updated)&&Array.isArray(c.turns)&&Array.isArray(c.history)&&c.history.length<=200&&c.history.length%2===0&&c.history.every((m,i)=>m&&m.role===(i%2?'assistant':'user')&&typeof m.content==='string')&&c.turns.every(x=>x&&['user','assistant'].includes(x.role)&&x.tree&&typeof x.tree==='object')&&c.context&&typeof c.context.lastLocal==='boolean'&&typeof c.context.lastQuestion==='string'&&(c.context.lastSurah===null||Number.isInteger(c.context.lastSurah)&&c.context.lastSurah>=1&&c.context.lastSurah<=114)}
 function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setContext,isBusy,stopAudio,readButton,freshOnOpen=false,mathRenderer=null}){
  const KEY='abqari.conversations.v1',MAX_CHATS=40,MAX_BYTES=2000000;
  const allowed=new Set('DIV P STRONG B EM I CODE PRE H1 H2 H3 H4 UL OL LI HR TABLE THEAD TBODY TR TH TD DETAILS SUMMARY SECTION SMALL SPAN A BR BLOCKQUOTE'.split(' '));
@@ -37,7 +38,6 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
   if(Array.isArray(v.c))for(const c of v.c)e.append(restore(c,depth+1));
   return e;
  }
- function valid(c){return c&&typeof c.id==='string'&&typeof c.title==='string'&&Number.isFinite(c.updated)&&Array.isArray(c.turns)&&Array.isArray(c.history)&&c.history.length<=200&&c.history.length%2===0&&c.history.every((m,i)=>m&&m.role===(i%2?'assistant':'user')&&typeof m.content==='string')&&c.turns.every(x=>x&&['user','assistant'].includes(x.role)&&x.tree&&typeof x.tree==='object')&&c.context&&typeof c.context.lastLocal==='boolean'&&typeof c.context.lastQuestion==='string'&&(c.context.lastSurah===null||Number.isInteger(c.context.lastSurah)&&c.context.lastSurah>=1&&c.context.lastSurah<=114)}
  const style=node('style');style.textContent='.abq-history-trigger{display:flex;gap:5px;align-items:center;white-space:nowrap}.abq-history-panel{position:fixed;inset:0 0 0 auto;margin:0;width:min(340px,92vw);height:100%;max-height:100%;max-width:92vw;padding:16px;box-sizing:border-box;background:#141a33;color:#eee9ff;border:0;border-left:1px solid #70649b;border-radius:0;overflow:auto;direction:rtl;z-index:99999;font:inherit}.abq-history-panel::backdrop{background:#030614bb}.abq-history-panel button{font:inherit;color:inherit;border:1px solid #8173b955;background:#252b4a;border-radius:10px;padding:8px;cursor:pointer}.abq-history-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.abq-history-new{width:100%;margin:14px 0 8px;background:#624b9b!important}.abq-history-search{width:100%;box-sizing:border-box;border:1px solid #8173b9;background:#10162c;border-radius:10px;color:inherit;font:inherit;padding:10px;margin:5px 0 12px}.abq-history-group{font-size:12px;color:#bcb3e4;margin:12px 0 5px}.abq-history-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;align-items:center;margin:5px 0}.abq-history-row button{min-width:0;font-size:12px}.abq-history-row .abq-history-item{text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.abq-history-item[aria-current=true]{border-color:#b9a3ff;background:#4d3d79}.abq-history-note{font-size:11px;color:#bbb3d9;line-height:1.6}.abq-history-status{font-size:11px;color:#f5c477;min-height:18px}.abq-history-alert{font-size:11px;color:#f5c477;line-height:1.5}.abq-history-edit{display:grid;gap:8px;margin:8px 0}.abq-history-edit input{font:inherit;background:#10162c;color:inherit;border:1px solid #8173b9;border-radius:8px;padding:8px;min-width:0}.abq-history-edit button{padding:7px}';
  document.head.append(style);
  const panel=node('dialog',null,'abq-history-panel');panel.setAttribute('aria-label','سجل المحادثات');
@@ -52,7 +52,7 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
  function warn(s){status.textContent=s;alert.textContent=s;alert.hidden=!s}
  try{
   lastSaved=localStorage.getItem(KEY);
-  if(lastSaved){const parsed=JSON.parse(lastSaved);if(!parsed||!Array.isArray(parsed.chats)||parsed.chats.length>MAX_CHATS||!parsed.chats.every(valid)||new Set(parsed.chats.map(x=>x.id)).size!==parsed.chats.length)throw Error('Invalid saved chats');state={active:parsed.chats.some(c=>c.id===parsed.active)?parsed.active:null,chats:parsed.chats}}
+  if(lastSaved){const parsed=JSON.parse(lastSaved);if(!parsed||!Array.isArray(parsed.chats)||parsed.chats.length>MAX_CHATS||!parsed.chats.every(abqariValidConversation)||new Set(parsed.chats.map(x=>x.id)).size!==parsed.chats.length)throw Error('Invalid saved chats');state={active:parsed.chats.some(c=>c.id===parsed.active)?parsed.active:null,chats:parsed.chats}}
  }catch{storageOK=false;warn('تعذر قراءة السجل المحلي. لن نستبدل البيانات المحفوظة.')}
  function persist(){
   if(!storageOK)return false;
@@ -119,6 +119,72 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
   }
   if(!chats.length)list.append(node('p',q?'لا توجد نتائج مطابقة.':'لا توجد محادثات محفوظة بعد.','abq-history-note'));
  }
+ // Android-only, user-controlled backup via the system file picker.
+ if(window.AbqariBackup&&typeof abqCreateBackup==='function'){
+  const controls=node('div',null,'abq-history-edit');
+  const exportButton=node('button','تصدير نسخة احتياطية'),importButton=node('button','استعادة نسخة احتياطية');
+  exportButton.type=importButton.type='button';
+  const help=node('p','احفظ المحادثات والذاكرة في ملف خاص بك خارج التطبيق. الملف غير مشفّر؛ احتفظ به في مكان آمن. الاستعادة متاحة عند عدم وجود محادثات أو ذكريات محفوظة.','abq-history-note');
+  controls.append(exportButton,importButton,help);note.after(controls);
+  let locked=false,parts=[],received=0;
+  function lock(value){locked=value;exportButton.disabled=importButton.disabled=value}
+  function ready(){
+   if(locked||isBusy()){warn('انتظر اكتمال العملية الحالية.');return false}
+   capture();
+   if(!storageOK||(state.chats.length&&JSON.stringify(state)!==lastSaved)){
+    warn('تعذر تأكيد حفظ المحادثات. لم تُنفّذ العملية.');return false;
+   }
+   return true;
+  }
+  exportButton.onclick=()=>{
+   if(!ready())return;
+   try{
+    const raw=abqCreateBackup(localStorage,abqariValidConversation);
+    lock(true);warn('');
+    if(!window.AbqariBackup.beginExport())throw Error('تعذر بدء التصدير.');
+    for(let offset=0;offset<raw.length;){
+     let end=Math.min(offset+16000,raw.length);
+     if(end<raw.length&&/[\uD800-\uDBFF]/.test(raw[end-1]))end--;
+     if(!window.AbqariBackup.appendExport(raw.slice(offset,end)))throw Error('تعذر تجهيز النسخة.');
+     offset=end;
+    }
+    window.AbqariBackup.finishExport();
+   }catch(e){try{window.AbqariBackup.cancelExport()}catch{}lock(false);warn(e.message||'تعذر التصدير.')}
+  };
+  importButton.onclick=()=>{
+   if(!ready())return;
+   try{
+    const old=abqReadBackupData(localStorage,abqariValidConversation);
+    if(old.history.chats.length||old.memory.notes.length)throw Error('توجد بيانات محفوظة. لا يمكن استبدالها بهذه النسخة.');
+    lock(true);warn('');window.AbqariBackup.pickImport();
+   }catch(e){lock(false);warn(e.message||'تعذر فتح النسخة.')}
+  };
+  window.abqariBackupEvent=(event,detail)=>{
+   if(!locked)return;
+   if(event==='import-start'){parts=[];received=0;return}
+   if(event==='import-part'){
+    if(typeof detail!=='string'||(received+=detail.length)>ABQ_BACKUP_MAX_BYTES){parts=[];lock(false);warn('ملف النسخة كبير جدًا.');return}
+    parts.push(detail);return;
+   }
+   if(event==='import-end'){
+    const raw=parts.join('');parts=[];
+    try{
+     if(isBusy())throw Error('أكمل الإجابة الحالية قبل الاستعادة.');
+     const data=abqParseBackup(raw,abqariValidConversation);
+     if(!window.confirm('استعادة '+data.history.chats.length+' محادثة و'+data.memory.notes.length+' معلومة؟')){lock(false);warn('تم إلغاء الاستعادة.');return}
+     capture();
+     if(!storageOK||(state.chats.length&&JSON.stringify(state)!==lastSaved))throw Error('تعذر تأكيد حفظ المحادثات.');
+     restoring=true;clearTimeout(timer);
+     abqRestoreBackup(localStorage,raw,abqariValidConversation);
+     // Prevent the old in-memory view from writing during the reload.
+     location.reload();
+    }catch(e){restoring=false;lock(false);warn(e.message||'تعذر الاستعادة.')}
+    return;
+   }
+   parts=[];lock(false);
+   warn(event==='saved'?'تم حفظ النسخة الاحتياطية.':event==='cancelled'?'تم إلغاء العملية.':detail||'تعذر إتمام العملية.');
+  };
+ }
  trigger.onclick=()=>{capture();renderList();panel.showModal()};fresh.onclick=()=>restoreChat(null);search.oninput=renderList;
  // Store completed turns, including extra source sections opened later, not loading placeholders.
  const observer=new MutationObserver(()=>{if(restoring)return;clearTimeout(timer);timer=setTimeout(capture,120)});
@@ -128,3 +194,4 @@ function mountAbqariHistory({area,form,input,chatPanel,history,getContext,setCon
  if(freshOnOpen){if(state.active){state.active=null;persist()}}else if(state.active)restoreChat(state.active);
  return {capture};
 }
+
