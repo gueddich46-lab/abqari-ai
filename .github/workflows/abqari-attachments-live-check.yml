@@ -1,0 +1,34 @@
+name: ABQARI attachments live provider validation
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-live-check.yml','backend/attachment-live-check.mjs','backend/fixtures/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abqari-attachments-live-validation
+  cancel-in-progress: false
+jobs:
+  live:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate mocked contracts first
+        run: node backend/attachment-worker.test.mjs
+      - name: Run only with dedicated, owner-provided credentials
+        env:
+          ABQARI_WAI_TEST_TOKEN: ${{ secrets.ABQARI_WAI_TEST_TOKEN }}
+          ABQARI_WAI_TEST_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          set +x
+          if [ -z "$ABQARI_WAI_TEST_TOKEN" ] || [ -z "$ABQARI_WAI_TEST_ACCOUNT_ID" ]; then
+            echo '::error::Dedicated Workers AI test credentials are not configured. No provider calls made. Set them in repository Secrets and rerun this job.'
+            exit 1
+          fi
+          node backend/attachment-live-check.mjs
