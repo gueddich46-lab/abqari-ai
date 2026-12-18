@@ -108,7 +108,7 @@ try{
  await ask('تذكّر أن مشروعي المفضل هو BECHIR Store',/حفظت المعلومة/);
  assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes.some(n=>n.text==='مشروعي المفضل هو BECHIR Store')));
  await openHistory.click();
- await page.locator('.abq-history-new').click();
+ await page.getByRole('button',{name:'＋ محادثة جديدة',exact:true}).click();
  await ask('ما هو مشروعي المفضل',/BECHIR Store/);
  await page.reload();await ready();
  await ask('شنوة مشروعي المفضل؟',/BECHIR Store/);
