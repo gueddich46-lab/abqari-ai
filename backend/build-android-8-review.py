@@ -1,5 +1,5 @@
 """Build Android 8.3 from the exact archived 7.1 interface plus the current authenticated brain."""
-import pathlib,re,shutil,subprocess,sys,tempfile
+import os,pathlib,re,shutil,subprocess,sys,tempfile
 root=pathlib.Path(__file__).resolve().parent.parent
 def swap(text,a,b):
     if text.count(a)!=1: raise ValueError('Unexpected 7.1 template: '+a[:150]+' count='+str(text.count(a)))
@@ -45,7 +45,12 @@ with tempfile.TemporaryDirectory(prefix='abqari-ui-') as tmp:
     for name in ['https-preview-router.js','interface-review.js','chat-history.js','personal-memory.js']:
         subprocess.run(['node','--check',str(stage/'backend'/name)],check=True)
     subprocess.run(['node',str(stage/'backend/personal-memory.test.mjs')],check=True)
-    for script in ['import-tafsir-review.py','build-quran-review.py','build-https-preview.py','build-tafsir-preview.py']:
+    approved_apk=os.environ.get('ABQARI_APPROVED_APK')
+    if approved_apk:
+        subprocess.run([sys.executable,str(stage/'backend/restore-approved-tafsir.py'),str(pathlib.Path(approved_apk).resolve()),str(stage/'tafsir-review/tafsir.json')],cwd=stage,check=True)
+    else:
+        subprocess.run([sys.executable,str(stage/'backend/import-tafsir-review.py')],cwd=stage,check=True)
+    for script in ['build-quran-review.py','build-https-preview.py','build-tafsir-preview.py']:
         subprocess.run([sys.executable,str(stage/'backend'/script)],cwd=stage,check=True)
     html=(stage/'review-output/abqari-4-0-tafsir-review.html').read_text(encoding='utf-8')
 html=swap(html,"const ONLINE_OK=location.origin==='https://gueddich46-lab.github.io';","const ONLINE_OK=location.origin==='https://appassets.androidplatform.net';")

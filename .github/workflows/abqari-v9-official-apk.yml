@@ -67,8 +67,17 @@ jobs:
       - name: Verify exact approved icon
         run: |
           echo 'd6be380b6200726acd207385b516a89290bff34452cc09a2dafcaefcf37d75b6  android-review/app/src/main/res/mipmap-xxxhdpi/abqari_official_launcher.webp' | sha256sum -c -
+      - name: Recover the exact previously approved offline commentary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/abqari-approved-source"
+          gh release download abqari-v8.6.7-memory -R "$GITHUB_REPOSITORY" --pattern ABQARI-AI-8.6.7-MEMORY.apk --dir "$RUNNER_TEMP/abqari-approved-source"
+          echo "336b587f31b6ea5baecc36feb68dd5eb975c1e452f905cbc5b0c42c6e4728ef2  $RUNNER_TEMP/abqari-approved-source/ABQARI-AI-8.6.7-MEMORY.apk" | sha256sum -c -
       - name: Generate existing application interface and local knowledge
         run: |
+          export ABQARI_APPROVED_APK="$RUNNER_TEMP/abqari-approved-source/ABQARI-AI-8.6.7-MEMORY.apk"
           python3 backend/build-android-8-review.py
           python3 backend/patch-android-am6.py
       - name: Prepare exact AM6 local voice and CATT
