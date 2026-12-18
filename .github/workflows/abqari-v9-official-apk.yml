@@ -114,7 +114,8 @@ jobs:
           printf '%s' "$ABQARI_KEYSTORE_B64" | base64 -d > "$ABQARI_KEYSTORE_PATH"
           test -s "$ABQARI_KEYSTORE_PATH"
           unset ABQARI_KEYSTORE_B64
-          (cd android-review && gradle --no-daemon assembleRelease)
+          # Release assets include the existing local voice models; bound parallel compression.
+          (cd android-review && gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx3g --max-workers=2 assembleRelease)
           unset ABQARI_KEYSTORE_PASSWORD ABQARI_KEY_PASSWORD ABQARI_KEY_ALIAS
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           tools="$sdk/build-tools/35.0.0"
