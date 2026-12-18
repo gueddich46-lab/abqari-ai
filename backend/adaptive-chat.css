@@ -1,0 +1,66 @@
+/* Android 9.1: compact the existing character only during an active chat.
+   Keep the approved avatar assets, states, keyboard layout, and other views. */
+html.abq-fixed #chatbox .abq-avatar-toggle {
+ position:absolute; inset-inline-end:8px; top:6px; z-index:4;
+ appearance:none; display:grid; place-items:center;
+ width:44px; height:44px; min-width:44px; padding:0;
+ border:1px solid #9486dd66; border-radius:12px;
+ color:#e0dcff; background:#25294d; cursor:pointer;
+}
+html.abq-fixed #chatbox .abq-avatar-toggle[hidden],
+html.abq-fixed.abq-keyboard #chatbox .abq-avatar-toggle { display:none!important; }
+html.abq-fixed #chatbox .abq-avatar-toggle svg {
+ display:block; width:22px; height:22px;
+}
+html.abq-fixed #chatbox .abq-avatar-toggle:focus-visible {
+ outline:2px solid #b8a5ff; outline-offset:2px;
+}
+/* Do not compete with the existing small-height keyboard adaptation. */
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .avatar-stage {
+ display:grid!important; grid-template-columns:64px minmax(0,1fr) 44px;
+ grid-template-rows:minmax(24px,1fr) 15px;
+ align-items:center; justify-items:center; direction:rtl;
+ column-gap:6px; row-gap:0; min-height:72px; height:72px;
+ box-sizing:border-box; padding:4px 8px!important; isolation:isolate;
+ background:linear-gradient(110deg,#191e3b,#202650);
+ border-radius:14px; overflow:hidden; flex:none;
+ animation:abqAdaptiveIn .19s ease-out;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .avatar-figure {
+ grid-column:1; grid-row:1/3; align-self:center; justify-self:center;
+ height:62px!important; width:62px!important; z-index:1;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .halo {
+ position:relative; inset:auto; grid-column:1; grid-row:1/3;
+ width:48px!important; align-self:center; justify-self:center;
+ box-shadow:0 0 9px #31c9ff66,inset 0 0 9px #a15dff55;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .platform {
+ display:none!important;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .avatar-state {
+ grid-column:2; grid-row:1; align-self:end; justify-self:stretch;
+ font-size:12px; line-height:1.35; min-height:0; margin:0;
+ overflow-wrap:anywhere;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .wave {
+ grid-column:2; grid-row:2; display:flex!important;
+ height:12px!important; align-self:start; transform:scale(.72);
+ transform-origin:center;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .question-mark {
+ top:4px; inset-inline-start:52px; inset-inline-end:auto; font-size:19px;
+}
+html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .abq-avatar-toggle {
+ position:relative; inset:auto; grid-column:3; grid-row:1/3;
+ align-self:center; justify-self:center; z-index:3;
+}
+@keyframes abqAdaptiveIn {
+ from { opacity:.72; transform:translateY(-2px); }
+ to { opacity:1; transform:translateY(0); }
+}
+@media(prefers-reduced-motion:reduce) {
+ html.abq-fixed:not(.abq-keyboard) #chatbox.abq-adaptive-compact .avatar-stage {
+  animation:none!important;
+ }
+}

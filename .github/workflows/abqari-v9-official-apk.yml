@@ -1,4 +1,4 @@
-name: Build signed ABQARI AI 9.0 (no publication)
+name: Build signed ABQARI AI (no publication)
 on:
   push:
     branches: [abqari-v9-official-development]
@@ -126,15 +126,15 @@ jobs:
           test "$actual" = "$expected"
           echo "Permanent signing certificate matches the owner's fingerprint."
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/abqari-badging.txt"
-          grep -q "^package: name='com.bechir.abqari.ai' versionCode='96' versionName='9.0.1'" "$RUNNER_TEMP/abqari-badging.txt"
+          grep -q "^package: name='com.bechir.abqari.ai' versionCode='97' versionName='9.1.0'" "$RUNNER_TEMP/abqari-badging.txt"
           grep -q "^application-label:'عبقري AI'" "$RUNNER_TEMP/abqari-badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/abqari-badging.txt"; then exit 1; fi
           mkdir -p official-output
-          cp "$apk" official-output/ABQARI-AI-9.0.1.apk
-          (cd official-output && sha256sum ABQARI-AI-9.0.1.apk > SHA256.txt)
+          cp "$apk" official-output/ABQARI-AI-9.1.0.apk
+          (cd official-output && sha256sum ABQARI-AI-9.1.0.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: ABQARI-AI-9.0.1-SIGNED-APK
+          name: ABQARI-AI-9.1.0-SIGNED-APK
           path: official-output/
           if-no-files-found: error
           retention-days: 30

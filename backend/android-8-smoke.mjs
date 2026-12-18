@@ -26,6 +26,12 @@ try{
  async function ready(){await page.waitForFunction(()=>document.documentElement.classList.contains('abq-fixed')&&!document.documentElement.classList.contains('abq-booting'));assert.equal(await page.locator('.abq-connection-dialog input[type=password]').count(),0);assert.equal(await page.locator('dialog[open]').count(),0)}
  async function ask(q,pattern){await page.locator('#prompt').fill(q);await page.locator('#form button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('#form button[type=submit]').disabled);assert.match(await page.locator('#messages .assistant').last().innerText(),pattern)}
  await page.goto(home);await ready();
+ // Adaptive avatar: preserve the initial full character and reclaim reading
+ // space only after the first user turn, with accessible manual controls.
+ const avatarSize=()=>page.locator('#avatar-stage').evaluate(e=>e.getBoundingClientRect().height);
+ const readingSize=()=>page.locator('#messages').evaluate(e=>e.getBoundingClientRect().height);
+ const initialAvatar=await avatarSize(),initialReading=await readingSize();
+ assert.equal(await page.locator('.abq-avatar-toggle').isVisible(),false);
  await page.locator('#abq-mic').click();
  assert.ok(await page.evaluate(()=>window.__micToken>0));
  await page.evaluate(()=>{window.abqMicEvent(window.__micToken,'result','اختبار الإملاء الصوتي');window.abqMicEvent(window.__micToken,'end','')});
@@ -33,6 +39,20 @@ try{
  await page.locator('#prompt').fill('');
 
  await ask('كم حاصل جمع 7 و5؟',/12/);assert.equal(requests.length,1);
+ await page.waitForSelector('#chatbox.abq-adaptive-compact');
+ const compactAvatar=await avatarSize(),compactReading=await readingSize();
+ assert.ok(compactAvatar<=76, 'compact avatar height '+compactAvatar);
+ assert.ok(initialAvatar-compactAvatar>=50, 'avatar area must shrink');
+ assert.ok(compactReading-initialReading>=40,'reading area must grow on a phone');
+ assert.ok(await page.locator('#prompt').isVisible());
+ const expandAvatar=page.getByRole('button',{name:'تكبير شخصية عبقري',exact:true});
+ const shrinkAvatar=page.getByRole('button',{name:'تصغير شخصية عبقري',exact:true});
+ await expandAvatar.click();
+ assert.equal(await page.locator('#chatbox.abq-adaptive-compact').count(),0);
+ assert.ok(await avatarSize()>compactAvatar+50);
+ await shrinkAvatar.click();await page.waitForSelector('#chatbox.abq-adaptive-compact');
+ assert.equal(await expandAvatar.getAttribute('aria-expanded'),'false');
+ assert.match(await page.locator('#messages .assistant').last().innerText(),/12/);
  await ask('سجل عندك دفتر مرجان بنفسجي',/حفظت المعلومة/);assert.equal(requests.length,1);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes[0].text),'دفتر مرجان بنفسجي');
  await page.reload();await ready();await ask('هل تعرف اسم دفتري؟',/لا أعرف/);assert.ok(!requests.at(-1).memory?.length);
@@ -109,7 +129,21 @@ try{
  assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('abqari.personal-memory.v2')).notes.some(n=>n.text==='مشروعي المفضل هو BECHIR Store')));
  await openHistory.click();
  await page.getByRole('button',{name:'＋ محادثة جديدة',exact:true}).click();
+ await page.waitForFunction(()=>!document.getElementById('chatbox').classList.contains('abq-adaptive-compact'));
+ assert.equal(await page.locator('.abq-avatar-toggle').isVisible(),false);
  await ask('ما هو مشروعي المفضل',/BECHIR Store/);
+ await page.waitForSelector('#chatbox.abq-adaptive-compact');
+ // A wider tablet viewport gets the same optional compact layout.
+ await page.setViewportSize({width:800,height:1100});
+ await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--abq-view')==='1100px');
+ assert.ok(await avatarSize()<=76);
+ assert.ok(await page.locator('#prompt').isVisible());
+ await expandAvatar.click();assert.ok(await avatarSize()>compactAvatar+50);
+ await shrinkAvatar.click();await page.waitForSelector('#chatbox.abq-adaptive-compact');
+ await page.setViewportSize({width:320,height:700});
+ await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--abq-view')==='700px');
+ assert.ok(await avatarSize()<=76);
+ assert.ok(await page.locator('#prompt').isVisible());
  await page.reload();await ready();
  await ask('شنوة مشروعي المفضل؟',/BECHIR Store/);
  assert.equal(requests.length,beforeLocal,'saving and recalling the project must stay local');
