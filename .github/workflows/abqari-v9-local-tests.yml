@@ -25,3 +25,13 @@ jobs:
           node backend/search-quota-review.test.mjs
       - name: Validate Python build script syntax
         run: python3 -m py_compile backend/build-android-8-review.py
+      - name: Verify exact approved launcher icon
+        run: |
+          echo 'd6be380b6200726acd207385b516a89290bff34452cc09a2dafcaefcf37d75b6  android-review/app/src/main/res/mipmap-xxxhdpi/abqari_official_launcher.webp' | sha256sum -c -
+          python3 - <<'PYICON'
+          import xml.etree.ElementTree as ET
+          app=ET.parse('android-review/app/src/main/AndroidManifest.xml').getroot().find('application')
+          ns='{http://schemas.android.com/apk/res/android}'
+          for attr in ['icon','roundIcon']:
+              assert app.get(ns+attr)=='@mipmap/abqari_official_launcher'
+          PYICON
