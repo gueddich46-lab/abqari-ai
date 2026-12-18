@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {ATTACHMENT_BODY_LIMIT,ATTACHMENT_MODEL,validateAttachment,handleAttachment} from './attachment-worker.js';
+import {handlePublic} from './public-app-worker.js';
+// JPEG signature fixture. The mocked provider does not perform image decoding.
+const jpeg=btoa(String.fromCharCode(255,216,255,224,0,4,0,0,0,0,255,217));
+const text={kind:'text',question:'لخّص الملف',text:'This is a fictional document.'};
+const photo={kind:'image',question:'اشرح الصورة',images:[jpeg]};
+const pdf={kind:'pdf',question:'لخص الوثيقة',pages:12,images:[jpeg,jpeg,jpeg]};
+assert.equal(validateAttachment(text),true);assert.equal(validateAttachment(photo),true);assert.equal(validateAttachment(pdf),true);
+for(const bad of [{...photo,images:['https://example.com/a.jpg']},{...text,memory:['private']},{...text,text:'a'.repeat(12001)},{...pdf,images:[jpeg]},{...photo,images:[jpeg,jpeg]},{...photo,images:['/9j/AAAAAAAAAAA=']},{...text,question:''}])assert.equal(validateAttachment(bad),false);
+let reserved=0,calls=0,last=null,providerResult={choices:[{finish_reason:'stop',message:{content:'إجابة مرفق الاختبار.'}}]};
+const env={ATTACHMENTS_ENABLED:'true',PUBLIC_APP_ENABLED:'true',INTENT_ENABLED:'true',GROQ_API_KEY:'mock-only',PUBLIC_IP_LIMIT:{limit:async()=>({success:true})},PUBLIC_UPSTREAM_LIMITER:{limit:async()=>({success:true})},PUBLIC_BUDGET:{idFromName:x=>x,get:()=>({fetch:async()=>{reserved++;return new Response(null,{status:204})}})},AI:{run:async(model,body)=>{calls++;assert.equal(model,ATTACHMENT_MODEL);last=body;return providerResult}}};
+const origin='https://appassets.androidplatform.net';
+const req=(data,ori=origin,id='00000000-0000-4000-8000-000000000001')=>new Request('https://example.invalid/public/attachment',{method:'POST',headers:{Origin:ori,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1','X-Abqari-Device':id},body:typeof data==='string'?data:JSON.stringify(data)});
+const handle=(data,e=env)=>handlePublic(req(data),e,{'/attachment':handleAttachment});
+assert.equal((await handle(text,{...env,ATTACHMENTS_ENABLED:'false'})).status,503);
+assert.equal((await handle({...text,history:[]})).status,400);
+assert.equal((await handle('x'.repeat(ATTACHMENT_BODY_LIMIT+1))).status,413);
+assert.equal((await handlePublic(req(text,'https://evil.invalid'),env,{'/attachment':handleAttachment})).status,403);
+assert.equal(reserved,0);assert.equal(calls,0);
+assert.equal((await handle(text)).status,200);assert.equal(last.messages[1].content[1].text.includes(text.text),true);assert.equal(last.tools,undefined);
+assert.equal((await handle(photo)).status,200);assert.equal(last.messages[1].content[1].image_url.url,'data:image/jpeg;base64,'+jpeg);
+assert.equal((await handle(pdf)).status,200);assert.match(last.messages[1].content[0].text,/first 3 of 12/);assert.equal(last.messages[1].content.length,4);
+assert.equal(reserved,3);assert.equal(calls,3);
+providerResult={choices:[{finish_reason:'length',message:{content:'غير مكتمل'}}]};
+assert.equal((await handle(text)).status,502);
+console.log('PASS attachment validation, opt-in, bounded request, origin, quotas, text/image/PDF model requests and incomplete output.');

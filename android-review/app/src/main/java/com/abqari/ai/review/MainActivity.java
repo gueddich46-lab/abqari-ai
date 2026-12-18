@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
  private WebView web;
  private Am6Engine am6;
  private LocalBackupBridge backup;
+ private AttachmentBridge attachments;
  private SpeechRecognizer recognizer;
  private int micToken=0;
  private int pendingPermission=0;
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
      return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",null,new ByteArrayInputStream(new byte[0]));
     }
     // Only the configured experimental brain may receive network requests.
-    if("https".equals(u.getScheme())&&"abqari-multi-80-test.gueddich46.workers.dev".equals(u.getHost())&&!request.isForMainFrame()&&java.util.Arrays.asList("/public/brain","/public/brain-explain","/public/memory-rag").contains(u.getPath()))return null;
+    if("https".equals(u.getScheme())&&"abqari-multi-80-test.gueddich46.workers.dev".equals(u.getHost())&&!request.isForMainFrame()&&java.util.Arrays.asList("/public/brain","/public/brain-explain","/public/memory-rag","/public/attachment").contains(u.getPath()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",null,new ByteArrayInputStream(new byte[0]));
    }
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
@@ -129,14 +130,16 @@ public class MainActivity extends Activity {
   web.addJavascriptInterface(new VoiceBridge(),"AbqariAM6");
   backup=new LocalBackupBridge(this,web,HOME);
   web.addJavascriptInterface(backup,"AbqariBackup");
+  attachments=new AttachmentBridge(this,web,HOME);
+  web.addJavascriptInterface(attachments,"AbqariAttachments");
   web.setWebChromeClient(new WebChromeClient());
   setContentView(web);web.loadUrl(HOME);
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
-  super.onActivityResult(request,result,data);if(backup!=null)backup.onResult(request,result,data);
+  super.onActivityResult(request,result,data);if(attachments!=null&&attachments.onResult(request,result,data))return;if(backup!=null)backup.onResult(request,result,data);
  }
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
  @Override protected void onStop(){pendingPermission=0;endMic(true);if(am6!=null)am6.stop();if(web!=null)web.evaluateJavascript("typeof cancelSpeech==='function'&&cancelSpeech()",null);super.onStop();}
- @Override protected void onDestroy(){pendingPermission=0;endMic(true);if(am6!=null){am6.close();am6=null;}if(backup!=null){backup.close();backup=null;}if(web!=null){web.removeJavascriptInterface("AbqariBackup");web.removeJavascriptInterface("AbqariAM6");web.destroy();web=null;}super.onDestroy();}
+ @Override protected void onDestroy(){pendingPermission=0;endMic(true);if(am6!=null){am6.close();am6=null;}if(backup!=null){backup.close();backup=null;}if(attachments!=null){attachments.close();attachments=null;}if(web!=null){web.removeJavascriptInterface("AbqariAttachments");web.removeJavascriptInterface("AbqariBackup");web.removeJavascriptInterface("AbqariAM6");web.destroy();web=null;}super.onDestroy();}
 }
 

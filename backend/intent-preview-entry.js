@@ -1,3 +1,4 @@
+import {handleAttachment} from './attachment-worker.js';
 import {handlePublic} from './public-app-worker.js';
 export {PublicBudget} from './public-app-worker.js';
 import {handleSemanticIntent,brightDataConfigured,testBrightData,serpApiConfigured,testSerpApi} from './semantic-intent-worker.js';
@@ -42,7 +43,7 @@ async function testSerper(request,env,fetcher=fetch){
 
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
- if(path.startsWith('/public/'))return handlePublic(request,env,{'/brain':handleBrain,'/brain-explain':handleBrainExplain,'/memory-rag':handleRag});
+ if(path.startsWith('/public/'))return handlePublic(request,env,{'/brain':handleBrain,'/brain-explain':handleBrainExplain,'/memory-rag':handleRag,'/attachment':handleAttachment});
  const configured=env.INTENT_ENABLED==='true'&&!!env.GROQ_API_KEY&&typeof env.INTENT_TOKEN==='string'&&env.INTENT_TOKEN.length>=24&&!!env.INTENT_LIMITER;
  if(request.method==='GET'&&path==='/health')return reply({service:'abqari-multi-80-test',configured,version:'8.6-search-quota-review',deviceDailyLimit:20,globalDailyLimit:100,publicEnabled:env.PUBLIC_APP_ENABLED==='true',publicReady:!!env.PUBLIC_BUDGET&&!!env.PUBLIC_IP_LIMIT&&!!env.PUBLIC_UPSTREAM_LIMITER&&!!env.GROQ_API_KEY&&env.INTENT_ENABLED==='true',serperConfigured:!!env.SERPER_API_KEY,brightDataConfigured:brightDataConfigured(env),serpApiConfigured:serpApiConfigured(env),serpApiEnabled:env.SERPAPI_ENABLED==='true',searchMode:'serper',searchConfigured:!!env.SERPER_API_KEY,cloudflareConfigured:typeof env.AI?.run==='function',multiEngineEnabled:env.MULTI_ENGINE_ENABLED==='true'});
  // Isolated test-only UI. Normal application endpoints retain their original origin and token checks.

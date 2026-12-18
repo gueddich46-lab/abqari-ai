@@ -1,0 +1,9 @@
+# ABQARI — attachments development (next official version candidate)
+Base: official 9.1.0 tag, unchanged. Development branch only.
+
+User priority: attachments in Abqari first, then BECHIR Store wave download.
+- Native Android Storage Access Framework picker; no broad file permission. JPEG/PNG/WebP locally re-encoded with bounded resolution and size. PDF first 3 pages locally rasterized (visible scope); DOCX main document text and UTF-8 TXT/CSV extracted locally. 8 MiB input, 12,000 text characters, up to 3 JPEGs of 450 kB each.
+- The user sees the filename, preview, PDF page limit, and data-transfer notice before pressing Analyze. No automatic upload, no remote file URL, no file attachment stored in memory or backup, no personal notes/history sent during attachment analysis. The filename, question and generated answer may remain in local chat history. The provider's retention practices are separate.
+- Isolated /public/attachment route, existing public origin/device/IP/daily caps and upstream limiter. Feature flag ATTACHMENTS_ENABLED defaults off; no change to the deployed Worker. Existing three chat engines, permissions, memory, oral features, package, key, catalog and official APK untouched.
+- Vision/text analysis proposed via current Cloudflare Workers AI binding @cf/qwen/qwen3.8-27b. Need live staging validation with synthetic images and documents, real-device file picking and performance testing, and owner approval before activating server and building/signing/publishing a new version. No live provider calls in tests.
+- Known scope: PDF only first 3 pages; Word main body text only (not embedded images, headers, layout), text UTF-8. Animated images, protected documents, legacy .doc, videos, large documents not supported. Native image rotation may need further device testing.

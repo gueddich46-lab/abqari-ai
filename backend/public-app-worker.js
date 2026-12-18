@@ -1,3 +1,4 @@
+import {ATTACHMENT_BODY_LIMIT,validateAttachment} from './attachment-worker.js';
 // Anonymous public trial. No client credential or personal profile is required.
 // Origin is not authentication: quotas are enforced independently on the server.
 const APP_ORIGIN='https://appassets.androidplatform.net';
@@ -5,7 +6,7 @@ const LIMIT=100, DEVICE_LIMIT=20;
 const validId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const HEADERS={'Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Abqari-Device','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin'};
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:HEADERS});
-const routes=new Set(['/public/brain','/public/brain-explain','/public/memory-rag']);
+const routes=new Set(['/public/brain','/public/brain-explain','/public/memory-rag','/public/attachment']);
 export class PublicBudget {
  constructor(ctx){this.storage=ctx.storage}
  async fetch(request){
@@ -25,8 +26,7 @@ export class PublicBudget {
   return new Response(null,{status:ok==='ok'?204:429,headers:{'X-Quota-Scope':ok}});
  }
 }
-async function readBounded(request){
- const limit=16384;
+async function readBounded(request,limit=16384){
  if(Number(request.headers.get('content-length')||0)>limit||!request.body)return null;
  const reader=request.body.getReader(),chunks=[];let total=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();return null}chunks.push(value)}}
@@ -41,13 +41,15 @@ export async function handlePublic(request,env,handlers){
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:HEADERS});
  if(request.method!=='POST')return reply({error:'Not found'},404);
  if(env.PUBLIC_APP_ENABLED!=='true'||env.INTENT_ENABLED!=='true'||!env.GROQ_API_KEY||!env.PUBLIC_BUDGET||!env.PUBLIC_IP_LIMIT||!env.PUBLIC_UPSTREAM_LIMITER)return reply({error:'الخدمة العامة غير مفعلة بعد.'},503);
+ if(path==='/public/attachment'&&(env.ATTACHMENTS_ENABLED!=='true'||typeof env.AI?.run!=='function'))return reply({error:'تحليل المرفقات غير مفعّل بعد.'},503);
  if((request.headers.get('content-type')||'').split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({error:'Invalid content type'},415);
  const ip=request.headers.get('CF-Connecting-IP');if(!ip||ip.length>64)return reply({error:'Forbidden'},403);
  try{
   if(!(await env.PUBLIC_IP_LIMIT.limit({key:ip})).success)return reply({error:'بلغت حد الطلبات المؤقت. حاول لاحقًا.'},429);
-  const raw=await readBounded(request);if(raw===null)return reply({error:'Request too large'},413);
+  const raw=await readBounded(request,path==='/public/attachment'?ATTACHMENT_BODY_LIMIT:16384);if(raw===null)return reply({error:'Request too large'},413);
   let data;try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid JSON'},400);
+  if(path==='/public/attachment'&&!validateAttachment(data))return reply({error:'صيغة المرفق غير مدعومة.'},400);
   const id=request.headers.get('X-Abqari-Device');if(!validId(id))return reply({error:'يلزم تحديث عبقري إلى الإصدار 8.6.'},400);
   const stub=env.PUBLIC_BUDGET.get(env.PUBLIC_BUDGET.idFromName('abqari-public-global-v1'));
   const quota=await stub.fetch('https://budget.internal/reserve',{method:'POST',headers:{'X-Abqari-Device':id}});

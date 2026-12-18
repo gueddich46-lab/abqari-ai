@@ -1,0 +1,47 @@
+name: ABQARI attachments development checks
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['backend/**', 'android-review/**', '.github/workflows/abqari-attachments-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test attachment and existing chat contracts without live provider calls
+        run: |
+          node backend/attachment-worker.test.mjs
+          node backend/public-app-worker.test.mjs
+          node backend/brain.test.mjs
+          node backend/v9-engine-resilience.test.mjs
+          node backend/search-quota-review.test.mjs
+          node backend/adaptive-chat.test.mjs
+          node android-review/ui-source/backend/personal-memory.test.mjs
+          node android-review/ui-source/backend/local-backup.test.mjs
+          node --check backend/attachment-ui.js
+          python3 -m py_compile backend/build-android-8-review.py
+      - name: Test mobile attachment interaction with intercepted request
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node backend/attachment-ui.test.cjs
+      - name: Compile the Android file picker against Android SDK 35
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          mkdir -p /tmp/abqari-attachment-classes
+          javac -encoding UTF-8 -source 17 -target 17 -cp "$sdk/platforms/android-35/android.jar" -d /tmp/abqari-attachment-classes android-review/app/src/main/java/com/abqari/ai/review/AttachmentBridge.java
+          echo "Native picker compiled. No APK or release produced."

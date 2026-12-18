@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='abqari-ui-') as tmp:
     start=router.index("let intentTokenInput=null,intentCheck=null,intentStatus=null;")
     end=router.index("function semanticPreviewFetch(",start)
     router=router[:start]+"let sharePersonalNotes=false;\ntry{sharePersonalNotes=localStorage.getItem('abqari.share-personal-notes.v1')==='yes'}catch{}\nif(SEMANTIC_ON&&!GATEWAY_ON){\n const panel=document.createElement('section');panel.id='abq-public-privacy';\n const heading=document.createElement('strong');heading.textContent='عبقري AI 9.1.0 — الاتصال والخصوصية';\n const notice=document.createElement('p');notice.textContent='لا يلزم حساب أو رمز. يرسل التطبيق معرف تثبيت عشوائيًا لحساب حصة 20 طلبًا يوميًا، ويتجدد الحد عند منتصف الليل بتوقيت تونس. تُرسل الأسئلة وسياق المحادثة إلى مزوّدي الذكاء الاصطناعي عند الاتصال. لا تدخل كلمات المرور أو بيانات حساسة.';\n const privacy=document.createElement('label');privacy.style.cssText='display:flex;align-items:center;gap:10px;padding:12px 0;cursor:pointer';\n const toggle=document.createElement('input');toggle.type='checkbox';toggle.id='abq-share-notes';toggle.style.cssText='width:22px;height:22px;flex:none;accent-color:#9583ec';toggle.checked=sharePersonalNotes;\n toggle.onchange=()=>{try{localStorage.setItem('abqari.share-personal-notes.v1',toggle.checked?'yes':'no');sharePersonalNotes=toggle.checked}catch{toggle.checked=sharePersonalNotes}};\n privacy.append(toggle,document.createTextNode(' السماح بإرسال الملاحظات الشخصية المطابقة فقط عند الحاجة إلى الإجابة'));\n const explain=document.createElement('p');explain.textContent='الملاحظات وسجل المحادثات يُحفظان محليًا على الجهاز. الاسترجاع المحلي لا يحتاج هذا الإذن. إيقاف الخيار يمنع الاسترجاع الآلي للملاحظات إلى الخادم، لكنه لا يمنع إرسال النص الذي تكتبه في سؤال أو سياق المحادثة. حذف التطبيق يمسح بياناته المحلية.';\n panel.append(heading,notice,privacy,explain);note.after(panel);\n}\n"+router[end:]
-    router=swap(router,"['/intent','/brain','/brain-explain'].some","['/brain','/brain-explain','/memory-rag'].some")
+    router=swap(router,"['/intent','/brain','/brain-explain'].some","['/brain','/brain-explain','/memory-rag','/attachment'].some")
     router=swap(router,"const RAG_PREVIEW_ENDPOINT=GATEWAY_ON?GATEWAY_ENDPOINT:'https://abqari-memory-review.gueddich46.workers.dev';","const RAG_PREVIEW_ENDPOINT=INTENT_PREVIEW_ENDPOINT;")
     # Reuse the single protected token in settings for the religious retrieval endpoint too.
     start=router.index('if(AI_MEMORY_ON&&tafsir&&!GATEWAY_ON){')
@@ -34,6 +34,9 @@ with tempfile.TemporaryDirectory(prefix='abqari-ui-') as tmp:
     router=swap(router,"if(SEMANTIC_ON)note.textContent+=","window.abqariAndroidTool=async function(question){const r=await requestBrain(question,[],null,INTENT_PREVIEW_ENDPOINT,semanticPreviewFetch);return r.route==='general'||r.route==='web'?{status:'ok',reply:r.answer}:{status:'error'}};\nif(SEMANTIC_ON)note.textContent+=")
     # Exact local source lookups must remain usable offline.
     router=swap(router,"let lookupValue=value,r,ragFailure='',ragStage='';\nif(SEMANTIC_ON){","let lookupValue=value,r,ragFailure='',ragStage='';\nconst localDirect=classify(value);\nif(['quran','tafsir','fact'].includes(localDirect.type)&&!(localDirect.type==='fact'&&localDirect.fact.kind==='clarify')){e.preventDefault();e.stopImmediatePropagation();if(recognition)recognition.stop();cancelSpeech();r=localDirect;}else if(SEMANTIC_ON){")
+    attachment_js=(root/'backend/attachment-ui.js').read_text(encoding='utf-8')
+    assert '</script>' not in attachment_js.lower()
+    router=swap(router,"form.addEventListener('submit',async e=>",attachment_js+"\nform.addEventListener('submit',async e=>")
     path.write_text(router,encoding='utf-8')
     # Preserve any notes already saved by the short-lived 8.2 private APK, without overwriting 7.1-format data.
     path=stage/'backend/personal-memory.js';memory=path.read_text(encoding='utf-8')
@@ -64,7 +67,7 @@ html=html.replace('href="downloads/abqari-ai.apk"','href="#"')
 # Remove the old download entry point (already installed), retaining all chat and tool controls.
 html=html.replace('</head>','<style>[data-open="download-app"],[data-view="download-app"],#download-app[hidden]{display:none!important}</style></head>',1)
 # Android-only adaptive character layout, isolated from the archived web build.
-adaptive_css=(root/'backend/adaptive-chat.css').read_text(encoding='utf-8')
+adaptive_css=(root/'backend/adaptive-chat.css').read_text(encoding='utf-8')+'\n'+(root/'backend/attachment-ui.css').read_text(encoding='utf-8')
 adaptive_js=(root/'backend/adaptive-chat.js').read_text(encoding='utf-8')
 assert '</style>' not in adaptive_css.lower() and '</script>' not in adaptive_js.lower()
 html=swap(html,'</body>','<style id="abq-adaptive-style">'+adaptive_css+'</style><script>'+adaptive_js+'</script></body>')
