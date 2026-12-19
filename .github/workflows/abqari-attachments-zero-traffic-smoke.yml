@@ -1,0 +1,110 @@
+name: ABQARI zero-traffic version smoke and restore
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-zero-traffic-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abqari-production-version-test
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test candidate via zero percent traffic and restore previous deployment
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_UPLOAD_TOKEN: ${{ secrets.ABQARI_CF_UPLOAD_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {randomUUID} from 'node:crypto';
+          const account=process.env.CF_ACCOUNT_ID,read=process.env.CF_READ_TOKEN,write=process.env.CF_UPLOAD_TOKEN;
+          assert.ok(read&&write&&/^[a-f0-9]{32}$/i.test(account||''),'Missing limited credentials');
+          const worker='abqari-multi-80-test';
+          const old='9a834200-9913-425a-83f7-20fdc3f8a763',candidate='7d84b54c-478a-4f4d-a10f-a3ed2f19b49b';
+          const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
+          const path='scripts/'+worker+'/deployments';
+          const prod='https://abqari-multi-80-test.gueddich46.workers.dev';
+          const origin='https://appassets.androidplatform.net';
+          const oldOnly=[{version_id:old,percentage:100}];
+          const split=[...oldOnly,{version_id:candidate,percentage:0}];
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const norm=v=>JSON.stringify(v.map(x=>[x.version_id,x.percentage]).sort());
+          const is=(a,b)=>norm(a)===norm(b);
+          async function api(p,payload){
+            const r=await fetch(endpoint+p,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+(payload?write:read),'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+            let d;try{d=await r.json()}catch{throw Error('Cloudflare API HTTP '+r.status)}
+            if(!r.ok||!d.success)throw Error('Cloudflare API HTTP '+r.status+' codes '+JSON.stringify((d.errors||[]).map(x=>x.code)));
+            return d.result;
+          }
+          const active=async()=>(await api(path)).deployments[0].versions;
+          const deploy=async (versions,message)=>api(path,{strategy:'percentage',versions,annotations:{'workers/message':message}});
+          async function health(){
+            const r=await fetch(prod+'/health',{redirect:'error',signal:AbortSignal.timeout(15000)});
+            return r.ok&&(await r.json()).publicReady===true;
+          }
+          assert.ok(is(await active(),oldOnly),'Production changed; no action taken');
+          assert.ok(await health(),'Production health failed before test');
+          const v=await api('workers/'+worker+'/versions/'+candidate);
+          assert.equal(v.id,candidate);
+          assert.ok(v.bindings.some(b=>b.name==='ATTACHMENTS_ENABLED'&&b.text==='true'),'Candidate flag missing');
+          const override={'Cloudflare-Workers-Version-Overrides':worker+'="'+candidate+'"'};
+          let attempted=false;
+          try{
+            attempted=true;
+            await deploy(split,'Temporary attachment test: original 100%, candidate 0%');
+            assert.ok(is(await active(),split),'Zero percent deployment not confirmed');
+            console.log('PASS traffic configuration: original 100%, candidate 0%');
+            const preflight={method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-abqari-device'},redirect:'error'};
+            let ready=false;
+            for(let i=0;i<8;i++){
+              const a=await fetch(prod+'/public/attachment',{...preflight,signal:AbortSignal.timeout(10000)});
+              const b=await fetch(prod+'/public/attachment',{...preflight,headers:{...preflight.headers,...override},signal:AbortSignal.timeout(10000)});
+              if(a.status===404&&b.status===204&&b.headers.get('access-control-allow-origin')===origin){ready=true;break}
+              console.log('Waiting for override route; normal HTTP '+a.status+', override HTTP '+b.status);
+              await sleep(4000);
+            }
+            assert.ok(ready,'Could not prove candidate-only route; no AI calls');
+            console.log('PASS old route unchanged; exact candidate override reachable');
+            const fixture=n=>readFileSync('backend/fixtures/'+n+'.jpeg.b64','utf8').trim();
+            const cases=[
+              ['Arabic document',{kind:'text',question:'ما رمز الاختبار؟ اذكر الرمز فقط.',text:'وثيقة اختبار اصطناعية. رمز الاختبار هو BCH-4729.'},s=>s.includes('BCH-4729')],
+              ['Synthetic JPEG',{kind:'image',question:'Identify shape and color in English.',images:[fixture('red-circle')]},s=>/red/i.test(s)&&/circle/i.test(s)],
+              ['Synthetic PDF',{kind:'pdf',question:'List each supplied page shape and color in English. State number received and total pages.',pages:5,images:[fixture('blue-square'),fixture('red-circle'),fixture('green-triangle')]},s=>/blue/i.test(s)&&/square/i.test(s)&&/red/i.test(s)&&/circle/i.test(s)&&/green/i.test(s)&&/triangle/i.test(s)&&/(3|three)/i.test(s)&&/(5|five)/i.test(s)]
+            ];
+            const id=randomUUID();
+            for(const [name,input,check] of cases){
+              const r=await fetch(prod+'/public/attachment',{method:'POST',headers:{...override,Origin:origin,'Content-Type':'application/json','X-Abqari-Device':id},body:JSON.stringify(input),redirect:'error',signal:AbortSignal.timeout(40000)});
+              console.log(name+' HTTP '+r.status);
+              assert.ok(r.ok,name+' failed');
+              const d=await r.json();
+              assert.ok(typeof d.answer==='string'&&check(d.answer),name+' response did not pass');
+              console.log('PASS '+name);
+            }
+            console.log('PASS three synthetic requests; no personal content');
+          }finally{
+            if(attempted){
+              let done=false;
+              for(let i=0;i<3;i++){
+                const a=await active();
+                if(is(a,oldOnly)){done=true;break}
+                if(!is(a,split))throw Error('URGENT: unexpected concurrent deployment; manual review required');
+                try{await deploy(oldOnly,'Restore original production after zero percent test')}catch(e){console.log('Restore attempt '+(i+1)+' not confirmed')}
+                await sleep(3000);
+              }
+              if(!done)done=is(await active(),oldOnly);
+              assert.ok(done,'URGENT: restoration unconfirmed');
+              console.log('PASS original deployment restored: original 100%, candidate removed from active deployment');
+              assert.ok(await health(),'Production health failed after restore');
+              console.log('PASS production health after restore');
+            }
+          }
+          JS
