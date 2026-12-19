@@ -1,0 +1,106 @@
+name: ABQARI owner-approved attachment backend activation
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-activate-approved.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abqari-production-version-test
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Deploy only the exact verified version and restore if smoke fails
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_UPLOAD_TOKEN: ${{ secrets.ABQARI_CF_UPLOAD_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {randomUUID} from 'node:crypto';
+          const a=process.env.CF_ACCOUNT_ID,r=process.env.CF_READ_TOKEN,w=process.env.CF_UPLOAD_TOKEN;
+          assert.ok(r&&w&&/^[a-f0-9]{32}$/i.test(a||''),'Missing credentials');
+          const worker='abqari-multi-80-test';
+          const old='9a834200-9913-425a-83f7-20fdc3f8a763',next='7d84b54c-478a-4f4d-a10f-a3ed2f19b49b';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+a+'/workers/';
+          const target='scripts/'+worker+'/deployments';
+          const prod='https://abqari-multi-80-test.gueddich46.workers.dev';
+          const origin='https://appassets.androidplatform.net';
+          const oldOnly=[{version_id:old,percentage:100}],nextOnly=[{version_id:next,percentage:100}];
+          const sleep=ms=>new Promise(x=>setTimeout(x,ms));
+          const same=(x,y)=>x.length===1&&x[0].version_id===y[0].version_id&&x[0].percentage===100;
+          async function api(path,data){
+            const x=await fetch(base+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+(data?w:r),'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+            let d;try{d=await x.json()}catch{throw Error('Cloudflare HTTP '+x.status)}
+            if(!x.ok||!d.success)throw Error('Cloudflare HTTP '+x.status+' codes '+JSON.stringify((d.errors||[]).map(v=>v.code)));
+            return d.result;
+          }
+          const active=async()=>(await api(target)).deployments[0].versions;
+          const deploy=(v,message)=>api(target,{strategy:'percentage',versions:v,annotations:{'workers/message':message}});
+          async function health(){
+            const x=await fetch(prod+'/health',{redirect:'error',signal:AbortSignal.timeout(15000)});
+            return x.ok&&(await x.json()).publicReady===true;
+          }
+          assert.ok(same(await active(),oldOnly),'Unexpected current version; stop');
+          assert.ok(await health(),'Original health failed; stop');
+          const prev=await api('workers/'+worker+'/versions/'+old);
+          const candidate=await api('workers/'+worker+'/versions/'+next);
+          assert.equal(candidate.id,next);
+          const p=new Map(prev.bindings.map(b=>[b.name,b]));
+          const q=new Map(candidate.bindings.map(b=>[b.name,b]));
+          assert.equal(q.size,p.size+1);
+          for(const [n,b] of p)assert.deepEqual(q.get(n),b,'Binding metadata changed: '+n);
+          assert.equal(q.get('ATTACHMENTS_ENABLED')?.text,'true');
+          let attempted=false,accepted=false;
+          try{
+            attempted=true;
+            await deploy(nextOnly,'Owner approved: activate verified ABQARI attachment backend');
+            assert.ok(same(await active(),nextOnly),'New deployment not confirmed');
+            const options={method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-abqari-device'},redirect:'error'};
+            let ready=false;
+            for(let i=0;i<8;i++){
+              const x=await fetch(prod+'/public/attachment',{...options,signal:AbortSignal.timeout(10000)});
+              if(x.status===204&&x.headers.get('access-control-allow-origin')===origin&&await health()){ready=true;break}
+              await sleep(4000);
+            }
+            assert.ok(ready,'Production attachment route not ready');
+            console.log('PASS health and attachment route on official endpoint');
+            const device=randomUUID();
+            const cases=[
+              ['/public/brain',{question:'أجب عن سؤال رياضي بسيط: ما ناتج 7 زائد 5؟',history:[],local:null,timeZone:'Africa/Tunis'},s=>/12|١٢|اثنا عشر|اثني عشر/.test(s)],
+              ['/public/attachment',{kind:'text',question:'ما رمز الاختبار؟',text:'وثيقة اختبار اصطناعية. الرمز BCH-4729.'},s=>s.includes('BCH-4729')]
+            ];
+            for(const [path,body,check] of cases){
+              const x=await fetch(prod+path,{method:'POST',headers:{Origin:origin,'X-Abqari-Device':device,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(45000)});
+              console.log(path+' HTTP '+x.status);
+              assert.ok(x.ok,path+' failed');
+              const d=await x.json();
+              assert.ok(typeof d.answer==='string'&&check(d.answer),path+' answer test failed');
+              console.log('PASS '+path);
+            }
+            assert.ok(same(await active(),nextOnly),'Production deployment changed during smoke');
+            accepted=true;
+            console.log('PASS exact verified candidate serves 100% traffic; official backend healthy; no APK publication');
+          }finally{
+            if(attempted&&!accepted){
+              let done=false;
+              for(let i=0;i<3;i++){
+                const cur=await active();
+                if(same(cur,oldOnly)){done=true;break}
+                if(!same(cur,nextOnly))throw Error('URGENT: unexpected concurrent deployment');
+                try{await deploy(oldOnly,'Automatic rollback: activation smoke failed')}catch{console.log('Rollback attempt '+(i+1)+' not confirmed')}
+                await sleep(3000);
+              }
+              if(!done)done=same(await active(),oldOnly);
+              assert.ok(done,'URGENT rollback not verified');
+              assert.ok(await health(),'Original deployment restored but health failed');
+              console.log('PASS automatic rollback to original healthy version');
+            }
+          }
+          JS
