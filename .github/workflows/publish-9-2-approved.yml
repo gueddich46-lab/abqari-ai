@@ -1,0 +1,73 @@
+name: Publish exact owner-approved ABQARI AI 9.2.0
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/publish-9-2-approved.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'gueddich46-lab/abqari-ai' && github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: ff32224886eb7627868c7071841c6d886701d5b8
+      BUILD_RUN: '50448820843'
+      ARTIFACT_ID: '17293274394'
+      ARTIFACT_SHA: ff7529886d0b12b09418e6f7a806838132b1fd80567fc7b6e2bd262a79553eae
+      EXPECTED_CERT_SHA: e508cf616d2db4cea3e7b02e0cb25882efa84e61c8f3089bd1cd3b6bbf125135
+      TAG: abqari-v9.2.0
+      APK: ABQARI-AI-9.2.0.apk
+    steps:
+      - name: Validate exact successful artifact, signing certificate and app identity
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" | jq -e --arg sha "$SOURCE_COMMIT" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --arg sha "$SOURCE_COMMIT" --arg run "$BUILD_RUN" '.name=="ABQARI-AI-9.2.0-SIGNED-CANDIDATE" and .expired==false and .digest==$digest and .workflow_run.head_sha==$sha and (.workflow_run.id|tostring)==$run' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/approved.zip"
+          echo "$ARTIFACT_SHA  $RUNNER_TEMP/approved.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/approved"
+          unzip -q "$RUNNER_TEMP/approved.zip" "$APK" SHA256.txt -d "$RUNNER_TEMP/approved"
+          cd "$RUNNER_TEMP/approved"
+          grep -Eq '^[0-9a-f]{64}  ABQARI-AI-9\.2\.0\.apk$' SHA256.txt
+          sha256sum --strict -c SHA256.txt
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          if [ ! -x "$sdk/build-tools/35.0.0/apksigner" ]; then
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$sdk/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" -eq 1
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          test "$actual" = "$EXPECTED_CERT_SHA"
+          "$sdk/build-tools/35.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='com.bechir.abqari.ai' versionCode='98' versionName='9.2.0'" "$RUNNER_TEMP/badging.txt"
+          grep -q "^application-label:'عبقري AI'" "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          printf 'PASS exact APK, owner certificate and release identity.\n'
+          sha256sum "$APK"
+      - name: Upload draft, verify downloaded bytes, then publish
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace anything.' >&2
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## عبقري AI 9.2.0
+          إضافة تحليل الصور والوثائق بإذن المستخدم: JPEG، PNG، WebP، PDF (أول ثلاث صفحات)، DOCX، TXT وCSV، حتى 8 ميغابايت. المعاينة محلية قبل الإرسال، والتحليل يتم عبر Cloudflare Workers AI.
+          - نفس الهوية الرسمية com.bechir.abqari.ai، البناء 98، ونفس توقيع المالك الدائم. احتفظ ببياناتك وحدث دون إزالة النسخة السابقة.
+          - اختبار المحادثة والمرفقات على الخادم الرسمي ناجح، واختبر المالك تحليل صورة على هاتفه ووافق على اعتماد النسخة.
+          - لا تغيير في الأيقونة المعتمدة أو الذاكرة المحلية أو الصوت AM6. الملف المطابق للبناء 50448820843.
+          NOTES
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$SOURCE_COMMIT" --title "عبقري AI 9.2.0" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/approved/$APK" "$RUNNER_TEMP/approved/SHA256.txt"
+          mkdir "$RUNNER_TEMP/released"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern "$APK" --pattern SHA256.txt --dir "$RUNNER_TEMP/released"
+          cmp "$RUNNER_TEMP/approved/$APK" "$RUNNER_TEMP/released/$APK"
+          cmp "$RUNNER_TEMP/approved/SHA256.txt" "$RUNNER_TEMP/released/SHA256.txt"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName --jq 'if .isDraft==false and .isPrerelease==false then .tagName else error("not published") end'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$SOURCE_COMMIT"
+          echo 'PASS published release contains the byte-identical verified APK.'
