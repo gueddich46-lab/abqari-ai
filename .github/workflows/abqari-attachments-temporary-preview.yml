@@ -1,0 +1,132 @@
+name: ABQARI temporary version URL smoke and restore
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-temporary-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abqari-temporary-preview
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Temporarily enable version URLs, test candidate, always restore setting
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_UPLOAD_TOKEN: ${{ secrets.ABQARI_CF_UPLOAD_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,json,re,time,uuid,pathlib,urllib.request,urllib.error
+          account=os.environ.get('CF_ACCOUNT_ID','')
+          read=os.environ.get('CF_READ_TOKEN','')
+          write=os.environ.get('CF_UPLOAD_TOKEN','')
+          if not read or not write or not re.fullmatch(r'[a-fA-F0-9]{32}',account):
+              raise SystemExit('Missing credentials; no changes.')
+          worker='abqari-multi-80-test'
+          old='9a834200-9913-425a-83f7-20fdc3f8a763'
+          new='7d84b54c-478a-4f4d-a10f-a3ed2f19b49b'
+          root='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/'
+          def api(path, data=None):
+              req=urllib.request.Request(root+path,data=None if data is None else json.dumps(data).encode(),headers={'Authorization':'Bearer '+(read if data is None else write),'Content-Type':'application/json'},method='GET' if data is None else 'POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e:
+                  raise RuntimeError('Cloudflare API HTTP '+str(e.code)) from None
+              if not obj.get('success'): raise RuntimeError('Cloudflare API not confirmed')
+              return obj['result']
+          def verify_prod():
+              v=api('scripts/'+worker+'/deployments')['deployments'][0]['versions']
+              if len(v)!=1 or v[0]['version_id']!=old or v[0]['percentage']!=100:
+                  raise RuntimeError('Production deployment changed; stop.')
+          verify_prod()
+          route='scripts/'+worker+'/subdomain'
+          state=api(route)
+          baseline={k:state[k] for k in ('enabled','previews_enabled')}
+          if baseline['enabled'] is not True or type(baseline['previews_enabled']) is not bool:
+              raise SystemExit('Unexpected original subdomain state; stop.')
+          print('Original preview state:',baseline['previews_enabled'],flush=True)
+          prod='https://abqari-multi-80-test.gueddich46.workers.dev'
+          preview='https://7d84b54c-abqari-multi-80-test.gueddich46.workers.dev'
+          origin='https://appassets.androidplatform.net'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def public(url, data=None, method=None, extra=None,timeout=40):
+              h={'Origin':origin}
+              if extra: h.update(extra)
+              if data is not None: h['Content-Type']='application/json'
+              req=urllib.request.Request(url,data=None if data is None else json.dumps(data).encode(),headers=h,method=method or ('GET' if data is None else 'POST'))
+              try:
+                  with opener.open(req,timeout=timeout) as r:
+                      return r.status,r.headers,r.read(100000)
+              except urllib.error.HTTPError as e:
+                  return e.code,e.headers,b''
+          def health(base):
+              status,_,body=public(base+'/health',timeout=10)
+              if status==200:
+                  try: return json.loads(body).get('publicReady') is True
+                  except Exception: return False
+              return False
+          if not health(prod): raise SystemExit('Production health failed before preview change.')
+          needs_restore=not baseline['previews_enabled']
+          try:
+              if needs_restore:
+                  api(route,{'enabled':True,'previews_enabled':True})
+              if api(route).get('previews_enabled') is not True:
+                  raise RuntimeError('Preview enable not confirmed')
+              print('Preview enabled; checking exact version URL.',flush=True)
+              version=api('workers/'+worker+'/versions/'+new)
+              if version.get('id')!=new: raise RuntimeError('Candidate ID not confirmed')
+              for url in version.get('urls',[]):
+                  if re.fullmatch(r'https://7d84b54c-abqari-multi-80-test\.gueddich46\.workers\.dev/?',url):
+                      preview=url.rstrip('/')
+              for i in range(6):
+                  try:
+                      if health(preview): break
+                  except OSError: pass
+                  time.sleep(5)
+              else: raise RuntimeError('Candidate health URL still not ready')
+              print('PASS candidate health',flush=True)
+              status,headers,_=public(preview+'/public/attachment',method='OPTIONS',extra={'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-abqari-device'})
+              if status!=204 or headers.get('Access-Control-Allow-Origin')!=origin:
+                  raise RuntimeError('Candidate CORS check failed')
+              def fixture(n): return pathlib.Path('backend/fixtures/'+n+'.jpeg.b64').read_text().strip()
+              def has(s,*terms): return all(re.search(t,s,re.I) for t in terms)
+              cases=[
+                  ('Arabic document',{'kind':'text','question':'ما رمز الاختبار؟ اذكر الرمز فقط.','text':'وثيقة اختبار اصطناعية. رمز الاختبار هو BCH-4729.'},lambda s:'BCH-4729' in s),
+                  ('Synthetic JPEG',{'kind':'image','question':'Identify shape and color in English.','images':[fixture('red-circle')]},lambda s:has(s,'red','circle')),
+                  ('Synthetic PDF',{'kind':'pdf','question':'List each supplied page shape and color in English. State number received and total pages.','pages':5,'images':[fixture('blue-square'),fixture('red-circle'),fixture('green-triangle')]},lambda s:has(s,'blue','square','red','circle','green','triangle','3|three','5|five'))
+              ]
+              device=str(uuid.uuid4())
+              for name,data,check in cases:
+                  status,_,body=public(preview+'/public/attachment',data,extra={'X-Abqari-Device':device})
+                  print(name+' HTTP '+str(status),flush=True)
+                  if status!=200: raise RuntimeError(name+' failed')
+                  answer=json.loads(body).get('answer')
+                  if not isinstance(answer,str) or not check(answer): raise RuntimeError(name+' answer check failed')
+                  print('PASS '+name,flush=True)
+              print('PASS exactly three synthetic attachment calls; no user documents.',flush=True)
+          finally:
+              if needs_restore:
+                  for i in range(3):
+                      try:
+                          api(route,baseline)
+                          if all(api(route).get(k)==v for k,v in baseline.items()): break
+                      except Exception: pass
+                      time.sleep(3)
+                  else: raise RuntimeError('URGENT: original preview setting not confirmed; check manually')
+              actual=api(route)
+              if any(actual.get(k)!=v for k,v in baseline.items()):
+                  raise RuntimeError('URGENT: subdomain configuration differs')
+              print('PASS original preview state restored:',actual['previews_enabled'],flush=True)
+              verify_prod()
+              if not health(prod): raise RuntimeError('Production health failed after test')
+              print('PASS original production remains 100% and healthy; no deployment.',flush=True)
+          PY
