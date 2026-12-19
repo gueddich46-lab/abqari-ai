@@ -1,0 +1,73 @@
+name: ABQARI attachment rollout readiness (read only)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-rollout-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify attachment and public gateway contract
+        run: |
+          node backend/attachment-worker.test.mjs
+          node backend/public-app-worker.test.mjs
+      - name: Inspect active production version without changing it
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error, json, re
+          token = os.environ.get('CF_READ_TOKEN', '')
+          account = os.environ.get('CF_ACCOUNT_ID', '')
+          if not token or not re.fullmatch(r'[a-fA-F0-9]{32}', account):
+              print('::error::Read-only Cloudflare token or account ID missing. No production changes made.')
+              raise SystemExit(1)
+          root = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/'
+          worker = 'abqari-multi-80-test'
+          def get(path):
+              request = urllib.request.Request(root + path, headers={'Authorization':'Bearer '+token,'Accept':'application/json'}, method='GET')
+              try:
+                  with urllib.request.urlopen(request, timeout=25) as response:
+                      result = json.load(response)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit('Cloudflare read failed: HTTP '+str(e.code))
+              if not result.get('success'):
+                  raise SystemExit('Cloudflare did not confirm the read.')
+              return result['result']
+          deployments = get('scripts/'+worker+'/deployments')['deployments']
+          if not deployments:
+              raise SystemExit('No active deployment; stop.')
+          active = deployments[0]['versions']
+          if len(active) != 1 or active[0]['percentage'] != 100:
+              raise SystemExit('Production already has split traffic; stop.')
+          version_id = active[0]['version_id']
+          if not re.fullmatch(r'[a-fA-F0-9-]{36}', version_id):
+              raise SystemExit('Unexpected version ID; stop.')
+          v = get('workers/'+worker+'/versions/'+version_id)
+          bindings = v.get('bindings')
+          if not isinstance(bindings,list):
+              raise SystemExit('Unable to verify bindings; stop.')
+          names = {b.get('name') for b in bindings}
+          required = {'AI','GROQ_API_KEY','PUBLIC_BUDGET','PUBLIC_IP_LIMIT','PUBLIC_UPSTREAM_LIMITER','INTENT_ENABLED','PUBLIC_APP_ENABLED'}
+          print('Active production version ID:',version_id)
+          print('Production compatibility date:',v.get('compatibility_date'))
+          print('Binding names/types only:')
+          for b in sorted(bindings,key=lambda x:x.get('name','')):
+              n,t=b.get('name',''),b.get('type','')
+              if re.fullmatch(r'[A-Za-z0-9_]+',n) and re.fullmatch(r'[A-Za-z0-9_]+',t):
+                  print(n,t)
+          missing=required-names
+          if missing:
+              raise SystemExit('Missing required binding names: '+', '.join(sorted(missing)))
+          print('PASS Read-only inspection. No upload, deployment, secret change or provider call.')
+          PY
