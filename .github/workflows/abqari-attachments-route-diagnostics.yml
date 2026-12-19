@@ -1,0 +1,51 @@
+name: ABQARI candidate route diagnostics (read only)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-route-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Read version URL and check route without provider calls
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const worker='abqari-multi-80-test';
+          const version='7d84b54c-478a-4f4d-a10f-a3ed2f19b49b';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT_ID+'/workers/';
+          const read=process.env.CF_READ_TOKEN;
+          const hosts=new Set(['https://abqari-multi-80-test.gueddich46.workers.dev','https://7d84b54c-abqari-multi-80-test.gueddich46.workers.dev']);
+          const paths=['scripts/'+worker+'/subdomain','workers/'+worker,'workers/'+worker+'/versions/'+version,'scripts/'+worker+'/versions/'+version,'scripts/'+worker+'/deployments'];
+          for(const p of paths){
+            const r=await fetch(base+p,{headers:{Authorization:'Bearer '+read},redirect:'error',signal:AbortSignal.timeout(20000)});
+            console.log(p+' HTTP '+r.status);
+            if(!r.ok)continue;
+            const v=(await r.json()).result;
+            if(p.endsWith('/subdomain'))console.log('subdomain flags',v.enabled,v.previews_enabled);
+            if(p.endsWith('/deployments'))console.log('active versions',JSON.stringify(v.deployments[0].versions));
+            for(const u of [...(Array.isArray(v.urls)?v.urls:[]),v.subdomain?.url,v.subdomain?.preview_url_suffix].filter(x=>typeof x==='string')){
+              if(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.workers\.dev\/?$/.test(u)){
+                console.log('Reported Worker URL:',u);
+                hosts.add(u.replace(/\/$/,''));
+              }else if(/^[a-z0-9.-]+\.workers\.dev$/.test(u)){
+                console.log('Reported Worker host suffix:',u);
+                if(u.includes(worker))hosts.add('https://7d84b54c-'+u);
+              }
+            }
+            if(p.endsWith(version))console.log('Version URL count:',Array.isArray(v.urls)?v.urls.length:0);
+          }
+          for(const host of hosts){
+            try{
+              const r=await fetch(host+'/health',{redirect:'error',signal:AbortSignal.timeout(10000)});
+              let b={};try{b=await r.json()}catch{}
+              console.log('Health',host,r.status,'publicReady',b.publicReady===true,'version',typeof b.version==='string'?b.version.replace(/[^a-zA-Z0-9._-]/g,'').slice(0,80):'unknown');
+            }catch{console.log('Health unavailable',host)}
+          }
+          console.log('No deployment or setting change.');
+          JS
