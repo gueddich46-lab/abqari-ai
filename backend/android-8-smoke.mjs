@@ -8,11 +8,28 @@ const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
  await page.addInitScript(()=>{window.__am6Calls=[];window.AbqariAM6={speak:(text,token)=>{window.__am6Calls.push({text,token});window.abqAm6State(token,'playing','')},stop:()=>{window.__am6Calls.push({stop:true})},startMic:token=>{window.__micToken=token;window.abqMicEvent(token,'start','')},stopMic:token=>window.abqMicEvent(token,'end',''),loadToken:()=>sessionStorage.getItem('__mockVault')||'',saveToken:value=>{sessionStorage.setItem('__mockVault',value);return true},clearToken:()=>{sessionStorage.removeItem('__mockVault');return true}}});
+ await page.addInitScript(()=>{
+  window.AbqariAttachments={pick(token){setTimeout(()=>{
+   window.abqAttachmentEvent(token,'loading','');
+   window.abqAttachmentEvent(token,'begin','');
+   window.abqAttachmentEvent(token,'part',JSON.stringify({name:'sample.txt',kind:'text',text:'محتوى وثيقة خاص للاختبار ZT917'}));
+   window.abqAttachmentEvent(token,'ready','');
+  },10)}};
+ });
+ const attachments=[];
  const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
  const math='الكسر \\(\\frac{1}{2}\\)\n\n\\[\\sqrt{9}=3\\]\n\n| العنصر | الكمية | السعر |\n|---|---|---|\n| أ | 2 | 5 |\n| ب | 3 | 6 |';
  await page.route('**/*',async r=>{
   const req=r.request(),url=req.url();
   if(url===home)return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
+  if(url===endpoint+'/attachment'){
+   const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type,x-abqari-device','access-control-allow-methods':'POST,OPTIONS'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+   assert.equal(req.headers().authorization,undefined);
+   assert.equal(req.headers()['x-abqari-device'],globalThis.deviceId);
+   attachments.push(req.postDataJSON());
+   return r.fulfill({headers,contentType:'application/json',body:JSON.stringify({answer:'نجح تحليل الوثيقة.'})});
+  }
   if(url===endpoint+'/brain'){
    const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type,x-abqari-device','access-control-allow-methods':'POST,OPTIONS'};
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
@@ -152,6 +169,33 @@ try{
  assert.equal(requests.length,beforeLocal+1);
  assert.ok(!JSON.stringify(requests.at(-1)).includes('سارة'));
  assert.ok(!JSON.stringify(requests.at(-1)).includes('أمين'));
+ // Integrated attachment test on the generated application HTML, not a standalone fixture.
+ await page.setViewportSize({width:360,height:760});
+ const attach=page.locator('#abq-attach'),dialog=page.locator('#abq-attachment-dialog');
+ assert.equal(await attach.isVisible(),true);
+ for(const width of [320,360,800]){
+  await page.setViewportSize({width,height:760});
+  for(const selector of ['#abq-mic','#abq-attach','#prompt','#form button[type=submit]']){
+   const rect=await page.locator(selector).boundingBox();
+   assert.ok(rect&&rect.x>=0&&rect.x+rect.width<=width+1,'composer control must fit '+selector+' '+width);
+  }
+ }
+ await page.setViewportSize({width:360,height:760});
+ await attach.click();await dialog.locator('[data-pick]').click();
+ await dialog.locator('[data-preview]').waitFor({state:'visible'});
+ assert.equal(attachments.length,0,'selecting never uploads');
+ await dialog.locator('[data-close]').click();
+ await attach.click();assert.equal(await dialog.locator('[data-send]').isDisabled(),true);
+ await dialog.locator('[data-pick]').click();await dialog.locator('[data-preview]').waitFor();
+ await dialog.locator('[data-question]').fill('لخص الوثيقة');
+ await dialog.locator('[data-send]').click();
+ await page.getByText('نجح تحليل الوثيقة.',{exact:true}).waitFor();
+ assert.deepEqual(attachments,[{kind:'text',text:'محتوى وثيقة خاص للاختبار ZT917',question:'لخص الوثيقة'}]);
+ await page.waitForFunction(()=>JSON.stringify(localStorage.getItem('abqari.conversations.v1')).includes('sample.txt'));
+ assert.ok(!JSON.stringify(await page.evaluate(()=>({...localStorage}))).includes('ZT917'),'no raw document in persisted data');
+ await ask('كم حاصل جمع 7 و5؟',/12/);
+ assert.equal(requests.length,beforeLocal+2);
+ assert.ok(!JSON.stringify(requests.at(-1)).includes('ZT917'));
  assert.deepEqual(errors,[]);
  console.log('PASS_ANDROID_8_3: restored interface/settings, saved history, persistent personal memory, rendered math/table, answer controls, responsive layout, mocked protected brain.');
 }finally{await browser.close()}

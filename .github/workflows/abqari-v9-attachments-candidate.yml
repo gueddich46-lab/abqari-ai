@@ -1,0 +1,143 @@
+name: Build signed ABQARI AI 9.2.0 candidate (no publication)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths:
+      - '.github/workflows/abqari-v9-attachments-candidate.yml'
+      - 'android-review/**'
+      - 'backend/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check-signing:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Require owner's permanent key and independent fingerprint
+        id: check
+        env:
+          ABQARI_KEYSTORE_B64: ${{ secrets.ABQARI_KEYSTORE_B64 }}
+          ABQARI_KEYSTORE_PASSWORD: ${{ secrets.ABQARI_KEYSTORE_PASSWORD }}
+          ABQARI_KEY_ALIAS: ${{ secrets.ABQARI_KEY_ALIAS }}
+          ABQARI_KEY_PASSWORD: ${{ secrets.ABQARI_KEY_PASSWORD }}
+          ABQARI_SIGNER_SHA256: ${{ secrets.ABQARI_SIGNER_SHA256 }}
+        run: |
+          set -eu
+          if [ -n "$ABQARI_KEYSTORE_B64" ] && [ -n "$ABQARI_KEYSTORE_PASSWORD" ] &&
+             [ -n "$ABQARI_KEY_ALIAS" ] && [ -n "$ABQARI_KEY_PASSWORD" ] &&
+             [ -n "$ABQARI_SIGNER_SHA256" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Permanent signing configuration is incomplete. No APK will be built."
+            exit 1
+          fi
+  signed-apk:
+    needs: check-signing
+    if: needs.check-signing.outputs.ready == 'true' && github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Install pinned UI dependencies
+        run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1 katex@0.19.1
+      - name: Verify local data, model routing and public request limits
+        run: |
+          node backend/attachment-worker.test.mjs
+          node backend/public-app-worker.test.mjs
+          node backend/search-quota-review.test.mjs
+          node backend/brain.test.mjs
+          node backend/v9-engine-resilience.test.mjs
+          node android-review/ui-source/backend/personal-memory.test.mjs
+          node android-review/ui-source/backend/local-backup.test.mjs
+      - name: Verify exact approved icon
+        run: |
+          echo 'd6be380b6200726acd207385b516a89290bff34452cc09a2dafcaefcf37d75b6  android-review/app/src/main/res/mipmap-xxxhdpi/abqari_official_launcher.webp' | sha256sum -c -
+      - name: Recover the exact previously approved offline commentary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/abqari-approved-source"
+          gh release download abqari-v8.6.7-memory -R "$GITHUB_REPOSITORY" --pattern ABQARI-AI-8.6.7-MEMORY.apk --dir "$RUNNER_TEMP/abqari-approved-source"
+          echo "336b587f31b6ea5baecc36feb68dd5eb975c1e452f905cbc5b0c42c6e4728ef2  $RUNNER_TEMP/abqari-approved-source/ABQARI-AI-8.6.7-MEMORY.apk" | sha256sum -c -
+      - name: Generate existing application interface and local knowledge
+        run: |
+          export ABQARI_APPROVED_APK="$RUNNER_TEMP/abqari-approved-source/ABQARI-AI-8.6.7-MEMORY.apk"
+          python3 backend/build-android-8-review.py
+          python3 backend/patch-android-am6.py
+      - name: Prepare exact AM6 local voice and CATT
+        run: |
+          python -m pip install 'numpy<2' onnxruntime==1.22.0 huggingface_hub==0.34.4 tqdm
+          python android-review/scripts/prepare.py
+          python android-review/scripts/prepare_mobile_frontend.py
+      - name: Browser smoke test with mocked providers
+        run: |
+          npx playwright install --with-deps chromium
+          node backend/attachment-ui.test.cjs
+          node backend/android-8-smoke.mjs
+      - name: Install Android SDK for the build
+        run: |
+          set -eu
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and verify signed candidate APK
+        env:
+          ABQARI_KEYSTORE_B64: ${{ secrets.ABQARI_KEYSTORE_B64 }}
+          ABQARI_KEYSTORE_PASSWORD: ${{ secrets.ABQARI_KEYSTORE_PASSWORD }}
+          ABQARI_KEY_ALIAS: ${{ secrets.ABQARI_KEY_ALIAS }}
+          ABQARI_KEY_PASSWORD: ${{ secrets.ABQARI_KEY_PASSWORD }}
+          ABQARI_SIGNER_SHA256: ${{ secrets.ABQARI_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export ABQARI_KEYSTORE_PATH="$RUNNER_TEMP/abqari-owner.p12"
+          trap 'rm -f "$ABQARI_KEYSTORE_PATH"' EXIT
+          expected="$(printf '%s' "$ABQARI_SIGNER_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s' "$ABQARI_KEYSTORE_B64" | base64 -d > "$ABQARI_KEYSTORE_PATH"
+          test -s "$ABQARI_KEYSTORE_PATH"
+          unset ABQARI_KEYSTORE_B64
+          # Release assets include the existing local voice models; bound parallel compression.
+          (cd android-review && gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx3g --max-workers=2 assembleRelease)
+          unset ABQARI_KEYSTORE_PASSWORD ABQARI_KEY_PASSWORD ABQARI_KEY_ALIAS
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          tools="$sdk/build-tools/35.0.0"
+          apk="android-review/app/build/outputs/apk/release/app-release.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/abqari-cert.txt"
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/abqari-cert.txt")" -eq 1
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/abqari-cert.txt" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          test "$actual" = "$expected"
+          echo "Permanent signing certificate matches the owner's fingerprint."
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/abqari-badging.txt"
+          grep -q "^package: name='com.bechir.abqari.ai' versionCode='98' versionName='9.2.0'" "$RUNNER_TEMP/abqari-badging.txt"
+          grep -q "^application-label:'عبقري AI'" "$RUNNER_TEMP/abqari-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/abqari-badging.txt"; then exit 1; fi
+          mkdir -p official-output
+          cp "$apk" official-output/ABQARI-AI-9.2.0.apk
+          (cd official-output && sha256sum ABQARI-AI-9.2.0.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ABQARI-AI-9.2.0-SIGNED-CANDIDATE
+          path: official-output/
+          if-no-files-found: error
+          retention-days: 30
