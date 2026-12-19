@@ -1,0 +1,56 @@
+name: ABQARI uploaded version live attachment smoke (no deployment)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-version-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify preview URL and synthetic attachment requests
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {randomUUID} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const prod='https://abqari-multi-80-test.gueddich46.workers.dev';
+          const preview='https://7d84b54c-abqari-multi-80-test.gueddich46.workers.dev';
+          const origin='https://appassets.androidplatform.net';
+          const opts={redirect:'error',signal:AbortSignal.timeout(15000)};
+          for(const [name,base] of [['production',prod],['candidate',preview]]){
+            let r;
+            try{r=await fetch(base+'/health',opts)}catch{throw Error(name+' health URL not reachable')};
+            console.log(name+' health HTTP '+r.status);
+            assert.ok(r.ok,name+' health failed');
+            const body=await r.json();
+            assert.equal(body.publicReady,true,name+' gateway not ready');
+          }
+          const pre=await fetch(preview+'/public/attachment',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-abqari-device'},...opts});
+          assert.equal(pre.status,204,'candidate attachment route unavailable');
+          assert.equal(pre.headers.get('access-control-allow-origin'),origin,'candidate origin policy');
+          const fixture=n=>readFileSync('backend/fixtures/'+n+'.jpeg.b64','utf8').trim();
+          const cases=[
+            ['Arabic document',{kind:'text',question:'ما رمز الاختبار؟ اذكر الرمز فقط.',text:'وثيقة اختبار اصطناعية. رمز الاختبار هو BCH-4729.'},s=>s.includes('BCH-4729')],
+            ['synthetic JPEG',{kind:'image',question:'Identify shape and color in English.',images:[fixture('red-circle')]},s=>/red/i.test(s)&&/circle/i.test(s)],
+            ['synthetic PDF pages',{kind:'pdf',question:'List each supplied page shape and color in English. State the number received and total pages.',pages:5,images:[fixture('blue-square'),fixture('red-circle'),fixture('green-triangle')]},s=>/blue/i.test(s)&&/square/i.test(s)&&/red/i.test(s)&&/circle/i.test(s)&&/green/i.test(s)&&/triangle/i.test(s)&&/(3|three)/i.test(s)&&/(5|five)/i.test(s)]
+          ];
+          const id=randomUUID();
+          for(const [name,input,check] of cases){
+            const r=await fetch(preview+'/public/attachment',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Abqari-Device':id},body:JSON.stringify(input),redirect:'error',signal:AbortSignal.timeout(40000)});
+            console.log(name+' HTTP '+r.status);
+            assert.ok(r.ok,name+' request failed');
+            const body=await r.json();
+            assert.ok(typeof body.answer==='string'&&check(body.answer),name+' answer check failed');
+            console.log('PASS '+name);
+          }
+          console.log('PASS 3 synthetic requests on non-deployed candidate; shared public quota used, no personal data.');
+          JS
