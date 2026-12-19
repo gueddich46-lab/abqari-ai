@@ -1,0 +1,102 @@
+name: ABQARI attachment server version upload (no deployment)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-upload-version.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abqari-attachment-server-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check unchanged chat and new attachment behavior
+        run: |
+          node backend/attachment-worker.test.mjs
+          node backend/public-app-worker.test.mjs
+          node backend/brain.test.mjs
+          node backend/v9-engine-resilience.test.mjs
+          node backend/search-quota-review.test.mjs
+      - name: Upload a non-deployed version preserving active bindings
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_UPLOAD_TOKEN: ${{ secrets.ABQARI_CF_UPLOAD_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error, json, re, base64, pathlib
+          account=os.environ.get('CF_ACCOUNT_ID','')
+          read=os.environ.get('CF_READ_TOKEN','')
+          write=os.environ.get('CF_UPLOAD_TOKEN','')
+          if not read or not write or not re.fullmatch(r'[a-fA-F0-9]{32}',account):
+              raise SystemExit('Upload token or read-only credentials missing. No upload made.')
+          worker='abqari-multi-80-test'
+          expected='9a834200-9913-425a-83f7-20fdc3f8a763'
+          prefix='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/'
+          versions='workers/'+worker+'/versions'
+          def api(path, payload=None):
+              data=None if payload is None else json.dumps(payload).encode()
+              req=urllib.request.Request(prefix+path,data=data,headers={'Authorization':'Bearer '+(read if data is None else write),'Content-Type':'application/json','Accept':'application/json'},method='GET' if data is None else 'POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=70) as res: obj=json.load(res)
+              except urllib.error.HTTPError as e:
+                  try: codes=[x.get('code') for x in json.load(e).get('errors',[])]
+                  except Exception: codes=[]
+                  raise SystemExit('Cloudflare API HTTP '+str(e.code)+'; error codes '+str(codes))
+              if not obj.get('success'): raise SystemExit('Cloudflare operation not confirmed.')
+              return obj['result']
+          def active():
+              d=api('scripts/'+worker+'/deployments')['deployments']
+              return d[0]['versions'] if d else []
+          if active()!=[{'version_id':expected,'percentage':100}]:
+              raise SystemExit('Active version changed; stop without upload.')
+          v=api(versions+'/'+expected)
+          if v.get('assets') or v.get('containers'):
+              raise SystemExit('Unexpected asset/container configuration; manual review required.')
+          bindings=v.get('bindings',[])
+          names={x.get('name') for x in bindings}
+          must={'AI','GROQ_API_KEY','PUBLIC_BUDGET','PUBLIC_IP_LIMIT','PUBLIC_UPSTREAM_LIMITER','INTENT_ENABLED','PUBLIC_APP_ENABLED'}
+          if not must<=names or 'ATTACHMENTS_ENABLED' in names or len(names)!=len(bindings):
+              raise SystemExit('Unexpected bindings; stop.')
+          # Explicitly inherit from the deployed UUID, not the latest uploaded version.
+          inherit=[{'type':'inherit','name':x['name'],'version_id':expected} for x in bindings]
+          inherit.append({'type':'plain_text','name':'ATTACHMENTS_ENABLED','text':'true'})
+          files=['intent-preview-entry.js','attachment-worker.js','public-app-worker.js','semantic-intent-worker.js','brain-worker.js','ai-memory-rag-worker.js','semantic-intent.js','ai-memory-rag.js']
+          modules=[{'name':name,'content_type':'application/javascript+module','content_base64':base64.b64encode((pathlib.Path('backend')/name).read_bytes()).decode()} for name in files]
+          payload={'main_module':files[0],'modules':modules,'bindings':inherit,'annotations':{'workers/message':'ABQARI 9.2 attachment candidate, no production deployment','workers/tag':'abqari-9.2.0-attachments-candidate'}}
+          for k in ['compatibility_date','compatibility_flags','limits','placement','cache_options','usage_model','package_dependencies']:
+              if v.get(k) is not None: payload[k]=v[k]
+          # No exports, migrations, deployment call, secret values or traffic changes.
+          new=api(versions+'?deploy=false',payload)
+          new_id=new.get('id','')
+          if not re.fullmatch(r'[a-fA-F0-9-]{36}',new_id) or new_id==expected:
+              raise SystemExit('Unexpected upload result.')
+          print('Candidate version ID:',new_id)
+          checked=api(versions+'/'+new_id)
+          old_map={x['name']:x for x in bindings}
+          new_map={x['name']:x for x in checked.get('bindings',[])}
+          if set(new_map)!=names|{'ATTACHMENTS_ENABLED'}:
+              raise SystemExit('Binding set differs; candidate not approved.')
+          for n,b in old_map.items():
+              if b!=new_map[n]:
+                  raise SystemExit('Binding metadata differs for '+n+'; candidate not approved.')
+          if new_map['ATTACHMENTS_ENABLED'].get('text')!='true':
+              raise SystemExit('Attachment flag not verified.')
+          if active()!=[{'version_id':expected,'percentage':100}]:
+              raise SystemExit('Production deployment changed unexpectedly; investigate.')
+          print('PASS: production still serving 100% of original version.')
+          print('PASS: candidate retains all original binding metadata, with added attachment flag.')
+          for url in new.get('urls',[]):
+              if re.fullmatch(r'https://[a-z0-9-]+-abqari-multi-80-test\.gueddich46\.workers\.dev/?',url):
+                  print('Candidate version URL:',url)
+          print('No deployment or APK publish performed.')
+          PY
