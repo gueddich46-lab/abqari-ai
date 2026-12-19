@@ -1,0 +1,70 @@
+name: ABQARI uploaded server version verification (read only)
+on:
+  push:
+    branches: [abqari-v9-attachments-development]
+    paths: ['.github/workflows/abqari-attachments-verify-upload.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/abqari-v9-attachments-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Confirm actual deployed version and inspect uploaded version
+        env:
+          CF_READ_TOKEN: ${{ secrets.ABQARI_CF_READ_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.ABQARI_WAI_TEST_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error, json, re, time
+          account=os.environ.get('CF_ACCOUNT_ID','')
+          token=os.environ.get('CF_READ_TOKEN','')
+          if not token or not re.fullmatch(r'[a-fA-F0-9]{32}',account):
+              raise SystemExit('No read-only credentials.')
+          worker='abqari-multi-80-test'
+          old='9a834200-9913-425a-83f7-20fdc3f8a763'
+          new='7d84b54c-478a-4f4d-a10f-a3ed2f19b49b'
+          root='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/'
+          def get(path, retry=False):
+              for i in range(6 if retry else 1):
+                  req=urllib.request.Request(root+path,headers={'Authorization':'Bearer '+token,'Accept':'application/json'},method='GET')
+                  try:
+                      with urllib.request.urlopen(req,timeout=20) as res: obj=json.load(res)
+                      if not obj.get('success'): raise SystemExit('Cloudflare did not confirm read.')
+                      return obj['result']
+                  except urllib.error.HTTPError as e:
+                      if retry and e.code==404 and i<5: time.sleep(5); continue
+                      raise SystemExit('Cloudflare read failed HTTP '+str(e.code))
+          active=get('scripts/'+worker+'/deployments')['deployments'][0]['versions']
+          print('Active deployment:',active)
+          if len(active)!=1 or active[0]['version_id']!=old or active[0]['percentage']!=100:
+              raise SystemExit('Unexpected active production version.')
+          print('PASS original production version still serving 100%.')
+          a=get('workers/'+worker+'/versions/'+old)
+          try:
+              b=get('workers/'+worker+'/versions/'+new,True)
+          except SystemExit:
+              print('New API version lookup failed; checking legacy read endpoint.')
+              b=get('scripts/'+worker+'/versions/'+new)
+          print('Uploaded version:',b.get('id'))
+          amap={x['name']:x for x in a.get('bindings',[])}
+          bmap={x['name']:x for x in b.get('bindings',[])}
+          if not bmap and isinstance(b.get('resources'),dict):
+              bmap={x['name']:x for x in b['resources'].get('bindings',[])}
+          if not amap or set(bmap)!=set(amap)|{'ATTACHMENTS_ENABLED'}:
+              print('Candidate binding names only:',sorted(bmap))
+              raise SystemExit('Candidate binding set differs.')
+          diffs=[n for n in amap if amap[n]!=bmap[n]]
+          if diffs:
+              print('Different binding metadata names only:',diffs)
+              raise SystemExit('Candidate binding metadata requires review.')
+          if bmap['ATTACHMENTS_ENABLED'].get('text')!='true':
+              raise SystemExit('Candidate flag not enabled.')
+          print('PASS all original binding metadata preserved; attachment flag enabled.')
+          for url in b.get('urls',[]):
+              if re.fullmatch(r'https://[a-z0-9-]+-abqari-multi-80-test\.gueddich46\.workers\.dev/?',url):
+                  print('Candidate version URL:',url)
+          print('PASS no production deployment performed.')
+          PY
